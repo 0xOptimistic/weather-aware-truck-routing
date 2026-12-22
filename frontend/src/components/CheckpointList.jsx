@@ -1,3 +1,5 @@
+import { Alert, Box, List, ListItemButton, Paper, Stack, Typography } from "@mui/material";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import RiskBadge from "./RiskBadge";
 import { formatEta } from "./riskColors";
 
@@ -8,53 +10,85 @@ export default function CheckpointList({ route, requestedInterval, onFocusCheckp
     effectiveInterval && requestedInterval && effectiveInterval > requestedInterval;
 
   return (
-    <section className="section-card" aria-label="Route checkpoints">
-      <h2 className="section-title">
-        <span>{route.label} Checkpoints</span>
-        <span className="title-meta">{route.checkpoint_count} pts</span>
-      </h2>
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} component="section" aria-label="Route checkpoints">
+      <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
+        <Typography variant="overline" sx={{ fontWeight: 700, color: "text.secondary", lineHeight: 1.2 }}>
+          {route.label} Checkpoints
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          {route.checkpoint_count} pts
+        </Typography>
+      </Stack>
+
       {wasScaled && (
-        <div className="interval-scale-note">
+        <Alert severity="warning" sx={{ mb: 1, py: 0.25, fontSize: 11.5 }}>
           Auto-scaled to every {effectiveInterval} mi to keep this long-haul request fast.
-        </div>
+        </Alert>
       )}
-      <div className="checkpoint-scroll">
+
+      <List
+        dense
+        disablePadding
+        sx={{
+          maxHeight: 260,
+          overflowY: "auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: 0.75,
+        }}
+      >
         {route.checkpoints.map((cp) => (
-          <div
+          <ListItemButton
             key={`${route.id}-${cp.index}`}
-            className="checkpoint-row"
             onClick={() => onFocusCheckpoint?.(cp)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onFocusCheckpoint?.(cp);
-              }
+            sx={{
+              display: "block",
+              border: "1px solid",
+              borderColor: "divider",
+              borderRadius: 1.75,
+              px: 1.25,
+              py: 1,
+              "&:hover": { bgcolor: "#eef3f5", borderColor: "#b8c9d0" },
             }}
           >
-            <div className="checkpoint-row-top">
-              <strong>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" mb={0.25}>
+              <Typography variant="caption" fontWeight={700} color="text.primary">
                 Mile {cp.mile} · {formatEta(cp.eta)}
-              </strong>
+              </Typography>
               <RiskBadge level={cp.risk.level} />
-            </div>
+            </Stack>
             {(cp.weather.condition || typeof cp.weather.temp_f === "number") && (
-              <div className="checkpoint-cond">
+              <Typography
+                variant="caption"
+                sx={{ display: "block", fontWeight: 600, color: "primary.light", mb: 0.25 }}
+              >
                 {cp.weather.condition || "Forecast"} · {cp.weather.temp_f}°F
-              </div>
+              </Typography>
             )}
-            <div className="checkpoint-stats">
+            <Stack direction="row" spacing={1.25} sx={{ fontSize: 11.5, color: "text.secondary" }}>
               <span>Wind {cp.weather.wind_mph} mph</span>
               <span>Rain {cp.weather.rain_in_hr} in/hr</span>
               <span>Snow {cp.weather.snow_in_hr} in/hr</span>
-            </div>
+            </Stack>
             {cp.risk.load_rule_applied && (
-              <div className="load-rule-note">⚠ {cp.risk.load_rule_applied}</div>
+              <Box
+                sx={{
+                  mt: 0.5,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  fontSize: 11,
+                  color: "error.main",
+                  fontWeight: 500,
+                }}
+              >
+                <WarningAmberIcon sx={{ fontSize: 13 }} />
+                <span>{cp.risk.load_rule_applied}</span>
+              </Box>
             )}
-          </div>
+          </ListItemButton>
         ))}
-      </div>
-    </section>
+      </List>
+    </Paper>
   );
 }

@@ -1,4 +1,15 @@
-import { Pause, Play } from "lucide-react";
+import {
+  Chip,
+  IconButton,
+  Paper,
+  Slider,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
+import PauseIcon from "@mui/icons-material/Pause";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import { formatEta } from "./riskColors";
 
 const LAYERS = [
@@ -21,52 +32,114 @@ export default function ForecastSlider({
   const currentTime = times?.[hourIndex];
 
   return (
-    <div className="forecast-bar" aria-label="48 hour weather forecast slider">
-      <div className="forecast-top">
-        <div className="forecast-controls">
-          <button
+    <Paper
+      elevation={6}
+      aria-label="48 hour weather forecast slider"
+      sx={{
+        position: "absolute",
+        left: 18,
+        right: 18,
+        bottom: 18,
+        px: 2,
+        py: 1.5,
+        borderRadius: 3,
+        bgcolor: "rgba(255, 255, 255, 0.96)",
+        backdropFilter: "blur(10px)",
+        border: "1px solid",
+        borderColor: "divider",
+        zIndex: 500,
+      }}
+    >
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        flexWrap="wrap"
+        gap={1.25}
+        mb={0.75}
+      >
+        <Stack direction="row" alignItems="center" spacing={1.25}>
+          <IconButton
             id="forecast-play-btn"
-            type="button"
-            className="play-btn"
             onClick={onTogglePlay}
             aria-label={playing ? "Pause forecast animation" : "Play forecast animation"}
+            sx={{
+              width: 32,
+              height: 32,
+              bgcolor: "primary.main",
+              color: "#ffffff",
+              "&:hover": { bgcolor: "primary.light" },
+            }}
           >
-            {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-          </button>
-          <span className="forecast-offset">+{hourIndex}h</span>
-          <span className="forecast-time">{formatEta(currentTime)}</span>
-        </div>
+            {playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+          </IconButton>
+          <Chip
+            size="small"
+            label={`+${hourIndex}h`}
+            sx={{
+              height: 24,
+              fontWeight: 700,
+              bgcolor: "#eef3f5",
+              color: "primary.light",
+            }}
+          />
+          <Typography variant="body2" fontWeight={700}>
+            {formatEta(currentTime)}
+          </Typography>
+        </Stack>
 
-        <div className="layer-pills" role="group" aria-label="Heatmap layer selector">
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={activeLayer}
+          onChange={(_, val) => {
+            if (val !== null) onChangeLayer(val);
+          }}
+          aria-label="Heatmap layer selector"
+        >
           {LAYERS.map((layer) => (
-            <button
+            <ToggleButton
               key={layer.id}
               id={`layer-${layer.id}-btn`}
-              type="button"
-              className={`layer-pill ${activeLayer === layer.id ? "active" : ""}`}
-              aria-pressed={activeLayer === layer.id}
-              onClick={() => onChangeLayer(layer.id)}
+              value={layer.id}
+              sx={{
+                textTransform: "none",
+                fontWeight: 600,
+                fontSize: 11.5,
+                py: 0.35,
+                px: 1.25,
+                "&.Mui-selected": {
+                  bgcolor: "primary.main",
+                  color: "#ffffff",
+                  "&:hover": { bgcolor: "primary.light" },
+                },
+              }}
             >
               {layer.label}
-            </button>
+            </ToggleButton>
           ))}
-        </div>
-      </div>
+        </ToggleButtonGroup>
+      </Stack>
 
-      <div className="slider-row">
-        <span className="slider-bound">0h</span>
-        <input
+      <Stack direction="row" alignItems="center" spacing={1.5}>
+        <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ minWidth: 22 }}>
+          0h
+        </Typography>
+        <Slider
           id="forecast-slider"
-          type="range"
+          size="small"
           min={0}
           max={Math.max(0, maxHour)}
           step={1}
           value={hourIndex}
-          onChange={(e) => onChangeHour(Number(e.target.value))}
+          onChange={(_, val) => onChangeHour(Number(val))}
           aria-label="Forecast hour offset"
+          sx={{ color: "primary.main", py: 0.5 }}
         />
-        <span className="slider-bound">{maxHour}h</span>
-      </div>
-    </div>
+        <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ minWidth: 26 }}>
+          {maxHour}h
+        </Typography>
+      </Stack>
+    </Paper>
   );
 }

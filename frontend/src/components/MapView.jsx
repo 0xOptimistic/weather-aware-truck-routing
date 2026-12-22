@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import { Layers, Maximize2 } from "lucide-react";
+import { Box, Button, Divider, Paper, Stack, Typography } from "@mui/material";
+import FitScreenIcon from "@mui/icons-material/FitScreen";
+import LayersIcon from "@mui/icons-material/Layers";
 import HeatmapLayer from "./HeatmapLayer";
 import ForecastSlider from "./ForecastSlider";
 import { RISK_COLORS, ROUTE_COLORS, formatDuration, formatEta } from "./riskColors";
@@ -61,7 +63,6 @@ function segmentPolylineCoords(route, cpA, cpB) {
   const coords = route.coordinates || [];
   if (!coords.length) return [[cpA.lat, cpA.lon], [cpB.lat, cpB.lon]];
 
-  // Match closest vertex indices monotonically for smooth road-following risk segments.
   const findNearestIdx = (lat, lon, startIdx) => {
     let bestIdx = startIdx;
     let bestDist = Infinity;
@@ -165,7 +166,6 @@ export default function MapView({
     };
   }, []);
 
-  // Dedicated fitBounds effect ONLY when a new trip result loads (preserves pan/zoom when switching routes).
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !result?.routes?.length) return;
@@ -177,7 +177,6 @@ export default function MapView({
     }
   }, [result]);
 
-  // Draw routes, risk-colored segments for selected route, and interactive checkpoint markers.
   useEffect(() => {
     const map = mapRef.current;
     const group = vectorGroupRef.current;
@@ -211,7 +210,6 @@ export default function MapView({
         return;
       }
 
-      // Dark subtle casing beneath selected route for contrast over any heatmap tint.
       L.polyline(route.coordinates, {
         color: "#0f2930",
         weight: 8,
@@ -220,7 +218,6 @@ export default function MapView({
         lineCap: "round",
       }).addTo(group);
 
-      // Risk-colored checkpoint-to-checkpoint segments.
       const cps = route.checkpoints || [];
       for (let i = 0; i < cps.length - 1; i += 1) {
         const cpA = cps[i];
@@ -237,7 +234,6 @@ export default function MapView({
         }).addTo(group);
       }
 
-      // Interactive checkpoint markers.
       cps.forEach((cp) => {
         const riskColor = RISK_COLORS[cp.risk.level] || RISK_COLORS.Low;
         const isElevated = cp.risk.score >= 2;
@@ -273,7 +269,6 @@ export default function MapView({
       });
     });
 
-    // Origin & destination pins
     if (result.origin) {
       L.circleMarker([result.origin.lat, result.origin.lon], {
         radius: 8,
@@ -298,7 +293,6 @@ export default function MapView({
     }
   }, [result, selectedRouteId]);
 
-  // Live truck position marker synced to the 0-48h forecast slider.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -349,7 +343,6 @@ export default function MapView({
     );
   }, [selectedRoute, hourIndex]);
 
-  // Pan smoothly when clicking a checkpoint row in the sidebar.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focusedCheckpoint) return;
@@ -369,7 +362,10 @@ export default function MapView({
   const activeLegend = LAYER_LEGENDS[activeLayer] || LAYER_LEGENDS.risk;
 
   return (
-    <div className="map-pane" aria-label="Interactive freight route map">
+    <Box
+      aria-label="Interactive freight route map"
+      sx={{ position: "relative", minWidth: 0, minHeight: 0, height: "100%", bgcolor: "#dfe7ea" }}
+    >
       <div ref={containerRef} className="leaflet-map-container" />
 
       {mapReady && result?.heatmap && (
@@ -384,65 +380,141 @@ export default function MapView({
       )}
 
       {result && (
-        <div className="map-toolbar">
-          <button
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{
+            position: "absolute",
+            top: { xs: "auto", md: 12 },
+            bottom: { xs: 112, md: "auto" },
+            left: { xs: 12, md: 54 },
+            zIndex: 500,
+          }}
+        >
+          <Button
             id="fit-corridor-btn"
-            type="button"
-            className="map-tool-btn"
+            variant="contained"
+            size="small"
+            startIcon={<FitScreenIcon fontSize="small" />}
             onClick={handleFitCorridor}
             title="Fit all 3 routes in view"
+            sx={{
+              borderRadius: 999,
+              bgcolor: "rgba(255, 255, 255, 0.95)",
+              color: "text.primary",
+              border: "1px solid",
+              borderColor: "#b8c9d0",
+              "&:hover": { bgcolor: "#ffffff", borderColor: "primary.light" },
+            }}
           >
-            <Maximize2 size={13} aria-hidden="true" />
             Fit Corridor
-          </button>
-          <button
+          </Button>
+          <Button
             id="toggle-heatmap-btn"
-            type="button"
-            className={`map-tool-btn ${heatmapVisible ? "active" : ""}`}
+            variant={heatmapVisible ? "contained" : "outlined"}
+            size="small"
+            startIcon={<LayersIcon fontSize="small" />}
             onClick={onToggleHeatmap}
             aria-pressed={heatmapVisible}
+            sx={{
+              borderRadius: 999,
+              bgcolor: heatmapVisible ? "primary.main" : "rgba(255, 255, 255, 0.95)",
+              color: heatmapVisible ? "#ffffff" : "text.primary",
+              borderColor: heatmapVisible ? "primary.main" : "#b8c9d0",
+              "&:hover": {
+                bgcolor: heatmapVisible ? "primary.light" : "#ffffff",
+              },
+            }}
           >
-            <Layers size={13} aria-hidden="true" />
             Heatmap: {heatmapVisible ? "On" : "Off"}
-          </button>
-        </div>
+          </Button>
+        </Stack>
       )}
 
-      <div className="map-legend" aria-label="Risk and heatmap legend">
-        <div className="legend-title">Checkpoint &amp; Segment Risk</div>
-        <div className="legend-items">
+      <Paper
+        elevation={3}
+        aria-label="Risk and heatmap legend"
+        sx={{
+          position: "absolute",
+          top: 14,
+          right: 14,
+          p: 1.5,
+          minWidth: 162,
+          borderRadius: 2.5,
+          bgcolor: "rgba(255, 255, 255, 0.94)",
+          backdropFilter: "blur(8px)",
+          border: "1px solid",
+          borderColor: "divider",
+          zIndex: 500,
+        }}
+      >
+        <Typography variant="caption" fontWeight={700} sx={{ display: "block", mb: 0.75 }}>
+          Checkpoint &amp; Segment Risk
+        </Typography>
+        <Stack spacing={0.5}>
           {Object.entries(RISK_COLORS).map(([label, color]) => (
-            <div key={label} className="legend-item">
-              <span className="legend-dot" style={{ background: color }} />
-              <span>{label}</span>
-            </div>
+            <Stack key={label} direction="row" alignItems="center" spacing={1}>
+              <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: color }} />
+              <Typography variant="caption" color="text.secondary">
+                {label}
+              </Typography>
+            </Stack>
           ))}
-        </div>
+        </Stack>
 
         {result?.heatmap && heatmapVisible && (
-          <div className="legend-gradient-wrap">
-            <div className="legend-subtitle">{activeLegend.label} Heatmap</div>
-            <div
-              className="legend-gradient-bar"
-              style={{ background: activeLegend.gradient }}
+          <>
+            <Divider sx={{ my: 1 }} />
+            <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ display: "block", mb: 0.6 }}>
+              {activeLegend.label} Heatmap
+            </Typography>
+            <Box
               aria-hidden="true"
+              sx={{
+                height: 8,
+                borderRadius: 999,
+                background: activeLegend.gradient,
+                border: "1px solid rgba(7, 51, 61, 0.12)",
+              }}
             />
-            <div className="legend-scale">
-              <span>{activeLegend.min}</span>
-              <span>{activeLegend.max}</span>
-            </div>
-          </div>
+            <Stack direction="row" justifyContent="space-between" mt={0.4}>
+              <Typography variant="caption" sx={{ fontSize: 10, color: "text.secondary" }}>
+                {activeLegend.min}
+              </Typography>
+              <Typography variant="caption" sx={{ fontSize: 10, color: "text.secondary" }}>
+                {activeLegend.max}
+              </Typography>
+            </Stack>
+          </>
         )}
-      </div>
+      </Paper>
 
       {!result && (
-        <div className="empty-map-note">
-          <h2>Plan a weather-safe corridor</h2>
-          <p>
+        <Paper
+          elevation={4}
+          sx={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            p: 3,
+            maxWidth: 340,
+            textAlign: "center",
+            borderRadius: 3,
+            bgcolor: "rgba(255, 255, 255, 0.95)",
+            border: "1px solid",
+            borderColor: "divider",
+            zIndex: 450,
+          }}
+        >
+          <Typography variant="subtitle1" fontWeight={700} color="primary.main" mb={0.75}>
+            Plan a weather-safe corridor
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.5 }}>
             Enter an origin, destination, departure time, and load weight to compare 3 route
             options with ETA-matched weather risk and a 0–48h corridor heatmap.
-          </p>
-        </div>
+          </Typography>
+        </Paper>
       )}
 
       {result?.heatmap?.frames?.length > 0 && (
@@ -457,6 +529,6 @@ export default function MapView({
           onChangeLayer={onChangeLayer}
         />
       )}
-    </div>
+    </Box>
   );
 }

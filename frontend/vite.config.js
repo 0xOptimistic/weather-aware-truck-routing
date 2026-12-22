@@ -17,8 +17,8 @@ export default defineConfig({
       output: {
         manualChunks: {
           "react-vendor": ["react", "react-dom"],
+          "mui-vendor": ["@mui/material", "@emotion/react", "@emotion/styled"],
           "map-vendor": ["leaflet"],
-          "icons-vendor": ["lucide-react"],
         },
       },
     },

@@ -1,5 +1,20 @@
-import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import {
+  Box,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from "@mui/material";
+import CloseIcon from "@mui/icons-material/Close";
+import RiskBadge from "./RiskBadge";
 
 const THRESHOLDS = [
   { metric: "Wind Speed", low: "< 25 mph", mod: "25–34", high: "35–44", severe: "45–54", noTravel: "≥ 55 mph" },
@@ -8,107 +23,98 @@ const THRESHOLDS = [
 ];
 
 export default function RulesModal({ open, onClose }) {
-  const closeBtnRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const prevFocus = document.activeElement;
-    closeBtnRef.current?.focus();
-
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (prevFocus && typeof prevFocus.focus === "function") prevFocus.focus();
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="md"
+      fullWidth
+      aria-labelledby="rules-modal-title"
+      PaperProps={{ sx: { borderRadius: 3 } }}
     >
-      <div
-        className="modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="rules-modal-title"
+      <DialogTitle
+        id="rules-modal-title"
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          pb: 1,
+          fontWeight: 700,
+          color: "primary.main",
+        }}
       >
-        <div className="modal-header">
-          <h2 id="rules-modal-title">Weather Risk &amp; Load-Weight Rules</h2>
-          <button
-            ref={closeBtnRef}
-            type="button"
-            className="icon-close-btn"
-            onClick={onClose}
-            aria-label="Close risk rules modal"
-          >
-            <X size={18} />
-          </button>
-        </div>
+        Weather Risk &amp; Load-Weight Rules
+        <IconButton onClick={onClose} aria-label="Close risk rules modal" size="small">
+          <CloseIcon />
+        </IconButton>
+      </DialogTitle>
 
-        <p className="modal-lead">
+      <DialogContent dividers>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2, lineHeight: 1.5 }}>
           Each checkpoint along all 3 routes is evaluated at the truck&apos;s estimated arrival
           time (ETA) using Open-Meteo hourly forecasts. Overall risk equals the highest tier
           triggered by wind (after load rules), rain, or snow.
-        </p>
+        </Typography>
 
-        <div className="rules-table-wrap">
-          <table className="rules-table">
-            <thead>
-              <tr>
-                <th>Condition</th>
-                <th><span className="risk-badge risk-low">Low (0)</span></th>
-                <th><span className="risk-badge risk-moderate">Mod (1)</span></th>
-                <th><span className="risk-badge risk-high">High (2)</span></th>
-                <th><span className="risk-badge risk-severe">Severe (3)</span></th>
-                <th><span className="risk-badge risk-no-travel">No Travel (4)</span></th>
-              </tr>
-            </thead>
-            <tbody>
+        <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+          <Table size="small" aria-label="Weather risk thresholds">
+            <TableHead>
+              <TableRow sx={{ bgcolor: "#eef3f5" }}>
+                <TableCell sx={{ fontWeight: 700 }}>Condition</TableCell>
+                <TableCell><RiskBadge level="Low" /></TableCell>
+                <TableCell><RiskBadge level="Moderate" /></TableCell>
+                <TableCell><RiskBadge level="High" /></TableCell>
+                <TableCell><RiskBadge level="Severe" /></TableCell>
+                <TableCell><RiskBadge level="No Travel" /></TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
               {THRESHOLDS.map((row) => (
-                <tr key={row.metric}>
-                  <td><strong>{row.metric}</strong></td>
-                  <td>{row.low}</td>
-                  <td>{row.mod}</td>
-                  <td>{row.high}</td>
-                  <td>{row.severe}</td>
-                  <td>{row.noTravel}</td>
-                </tr>
+                <TableRow key={row.metric}>
+                  <TableCell sx={{ fontWeight: 700 }}>{row.metric}</TableCell>
+                  <TableCell>{row.low}</TableCell>
+                  <TableCell>{row.mod}</TableCell>
+                  <TableCell>{row.high}</TableCell>
+                  <TableCell>{row.severe}</TableCell>
+                  <TableCell>{row.noTravel}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
 
-        <div className="rules-grid">
-          <div className="rules-box">
-            <h3>Load-Weight Wind Overrides</h3>
-            <ul>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+            gap: 1.5,
+          }}
+        >
+          <Paper variant="outlined" sx={{ p: 1.75, bgcolor: "#f8fbfc" }}>
+            <Typography variant="subtitle2" fontWeight={700} color="primary.main" mb={0.75}>
+              Load-Weight Wind Overrides
+            </Typography>
+            <Box component="ul" sx={{ m: 0, pl: 2.25, fontSize: 13, color: "text.secondary", lineHeight: 1.65 }}>
               <li><strong>≥ 55 mph</strong> → <strong>No Travel</strong> (any load weight)</li>
               <li><strong>45–54 mph</strong> + <strong>&gt; 30,000 lb</strong> → <strong>No Travel</strong></li>
               <li><strong>35–44 mph</strong> + <strong>&gt; 40,000 lb</strong> → <strong>Severe</strong></li>
-            </ul>
-          </div>
+            </Box>
+          </Paper>
 
-          <div className="rules-box">
-            <h3>Recommendation Priority</h3>
-            <ol>
+          <Paper variant="outlined" sx={{ p: 1.75, bgcolor: "#f8fbfc" }}>
+            <Typography variant="subtitle2" fontWeight={700} color="primary.main" mb={0.75}>
+              Recommendation Priority
+            </Typography>
+            <Box component="ol" sx={{ m: 0, pl: 2.25, fontSize: 13, color: "text.secondary", lineHeight: 1.65 }}>
               <li>Fewest <strong>No Travel</strong> miles</li>
               <li>Fewest <strong>Severe</strong> miles</li>
               <li>Fewest <strong>High</strong> miles</li>
               <li>Lowest weighted average risk score</li>
               <li>Shortest total travel time</li>
-            </ol>
-          </div>
-        </div>
-      </div>
-    </div>
+            </Box>
+          </Paper>
+        </Box>
+      </DialogContent>
+    </Dialog>
   );
 }

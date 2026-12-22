@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { Alert, Box, Paper, Skeleton, Stack, Typography } from "@mui/material";
 import Header from "./components/Header";
 import RouteForm from "./components/RouteForm";
 import RouteCard from "./components/RouteCard";
@@ -14,6 +14,7 @@ function readInitialQueryParams() {
   const params = new URLSearchParams(window.location.search);
   const origin = params.get("origin") || undefined;
   const destination = params.get("destination") || undefined;
+
   const weightParam = params.get("weight");
   const rawWeight =
     weightParam !== null && weightParam.trim() !== "" ? Number(weightParam) : NaN;
@@ -59,7 +60,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, [playing, maxHour]);
 
-  // Dynamic SEO document title reflecting the active corridor.
   useEffect(() => {
     if (result?.origin?.display_name && result?.destination?.display_name) {
       const from = shortPlaceName(result.origin.display_name);
@@ -88,7 +88,6 @@ export default function App() {
       setSelectedRouteId(recommended?.id || null);
       setHourIndex(0);
 
-      // Sync shareable query params without reloading.
       const url = new URL(window.location.href);
       url.searchParams.set("origin", payload.origin);
       url.searchParams.set("destination", payload.destination);
@@ -111,7 +110,16 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <Box
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        height: { xs: "auto", md: "100vh" },
+        minHeight: "100vh",
+        overflow: { xs: "visible", md: "hidden" },
+        bgcolor: "background.default",
+      }}
+    >
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -122,8 +130,32 @@ export default function App() {
 
       <Header meta={result?.meta} onOpenRules={() => setRulesOpen(true)} />
 
-      <main id="main-content" className="workspace">
-        <aside className="sidebar">
+      <Box
+        component="main"
+        id="main-content"
+        sx={{
+          flex: 1,
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", md: "408px 1fr" },
+          gridTemplateRows: { xs: "auto 480px", md: "1fr" },
+          minHeight: 0,
+          overflow: { xs: "visible", md: "hidden" },
+        }}
+      >
+        <Box
+          component="aside"
+          sx={{
+            bgcolor: "background.paper",
+            borderRight: { xs: "none", md: "1px solid" },
+            borderBottom: { xs: "1px solid", md: "none" },
+            borderColor: "divider",
+            overflowY: { xs: "visible", md: "auto" },
+            p: 2,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
           <RouteForm
             initialValues={initialValues}
             onSubmit={handlePlan}
@@ -132,34 +164,39 @@ export default function App() {
           />
 
           {result?.warnings?.length > 0 && (
-            <div className="warning-banner" role="status">
-              <AlertTriangle size={15} aria-hidden="true" className="warning-icon" />
-              <div>
-                {result.warnings.map((w, i) => (
-                  <p key={i}>{w}</p>
-                ))}
-              </div>
-            </div>
+            <Alert severity="warning" sx={{ fontSize: 12 }}>
+              {result.warnings.map((w, i) => (
+                <Typography key={i} variant="caption" sx={{ display: "block", lineHeight: 1.4 }}>
+                  {w}
+                </Typography>
+              ))}
+            </Alert>
           )}
 
           {loading && !result && (
-            <section className="section-card" aria-label="Loading route options">
-              <h2 className="section-title">Evaluating Corridors…</h2>
-              <div className="skeleton-stack">
-                <div className="skeleton-card" />
-                <div className="skeleton-card" />
-                <div className="skeleton-card" />
-              </div>
-            </section>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} aria-label="Loading route options">
+              <Typography variant="overline" sx={{ display: "block", fontWeight: 700, color: "text.secondary", mb: 1 }}>
+                Evaluating Corridors…
+              </Typography>
+              <Stack spacing={1.25}>
+                <Skeleton variant="rounded" height={96} />
+                <Skeleton variant="rounded" height={96} />
+                <Skeleton variant="rounded" height={96} />
+              </Stack>
+            </Paper>
           )}
 
           {result?.routes?.length > 0 && (
-            <section className="section-card" aria-label="Route comparison">
-              <h2 className="section-title">
-                <span>Route Comparison</span>
-                <span className="title-meta">Every {result.sampling_interval_miles} mi</span>
-              </h2>
-              <div className="routes-list">
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} component="section" aria-label="Route comparison">
+              <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1.25}>
+                <Typography variant="overline" sx={{ fontWeight: 700, color: "text.secondary", lineHeight: 1.2 }}>
+                  Route Comparison
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Every {result.sampling_interval_miles} mi
+                </Typography>
+              </Stack>
+              <Stack spacing={1.25}>
                 {result.routes.map((route, idx) => (
                   <RouteCard
                     key={route.id}
@@ -172,8 +209,8 @@ export default function App() {
                     }}
                   />
                 ))}
-              </div>
-            </section>
+              </Stack>
+            </Paper>
           )}
 
           {selectedRoute && (
@@ -183,7 +220,7 @@ export default function App() {
               onFocusCheckpoint={(cp) => setFocusedCheckpoint({ ...cp, _ts: Date.now() })}
             />
           )}
-        </aside>
+        </Box>
 
         <MapView
           result={result}
@@ -205,9 +242,9 @@ export default function App() {
           heatmapVisible={heatmapVisible}
           onToggleHeatmap={() => setHeatmapVisible((v) => !v)}
         />
-      </main>
+      </Box>
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
-    </div>
+    </Box>
   );
 }

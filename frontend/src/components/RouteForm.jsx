@@ -1,5 +1,22 @@
 import { useEffect, useState } from "react";
-import { Calendar, Loader2, MapPin, Navigation, Weight } from "lucide-react";
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  InputAdornment,
+  Paper,
+  Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
+import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
+import NavigationIcon from "@mui/icons-material/Navigation";
+import ScaleOutlinedIcon from "@mui/icons-material/ScaleOutlined";
 import { searchPlaces } from "../api/routingApi";
 
 const PRESETS = [
@@ -18,60 +35,60 @@ function defaultDepartureInput() {
   )}:${pad(now.getMinutes())}`;
 }
 
-function PlaceField({ id, label, value, onChange, onSelect, placeholder }) {
-  const [suggestions, setSuggestions] = useState([]);
+function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSelectPlace }) {
+  const [options, setOptions] = useState([]);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!open || value.trim().length < 2) {
-      setSuggestions([]);
+      setOptions([]);
       return;
     }
     const timer = setTimeout(async () => {
       const results = await searchPlaces(value);
-      setSuggestions(results);
+      setOptions(results);
     }, 280);
     return () => clearTimeout(timer);
   }, [value, open]);
 
   return (
-    <div className="field">
-      <label htmlFor={id}>
-        <MapPin size={13} aria-hidden="true" />
-        {label}
-      </label>
-      <input
-        id={id}
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        autoComplete="off"
-        onChange={(e) => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
-        onBlur={() => setTimeout(() => setOpen(false), 160)}
-      />
-      {open && suggestions.length > 0 && (
-        <ul className="suggestions-list" role="listbox" aria-label={`${label} suggestions`}>
-          {suggestions.map((item, idx) => (
-            <li key={`${item.lat}-${item.lon}-${idx}`} role="option" aria-selected="false">
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  onSelect(item);
-                  setOpen(false);
-                  setSuggestions([]);
-                }}
-              >
-                {item.display_name}
-              </button>
-            </li>
-          ))}
-        </ul>
+    <Autocomplete
+      freeSolo
+      open={open && options.length > 0}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      options={options}
+      getOptionLabel={(option) => (typeof option === "string" ? option : option.display_name || "")}
+      filterOptions={(x) => x}
+      inputValue={value}
+      onInputChange={(_, newInputValue, reason) => {
+        if (reason === "input" || reason === "clear") {
+          onInputChange(newInputValue);
+        }
+      }}
+      onChange={(_, newValue) => {
+        if (newValue && typeof newValue === "object") {
+          onSelectPlace(newValue);
+        }
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          id={id}
+          label={label}
+          placeholder={placeholder}
+          required
+          InputProps={{
+            ...params.InputProps,
+            startAdornment: (
+              <InputAdornment position="start">
+                <LocationOnOutlinedIcon fontSize="small" color="action" />
+              </InputAdornment>
+            ),
+          }}
+        />
       )}
-    </div>
+    />
   );
 }
 
@@ -108,131 +125,162 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
   };
 
   return (
-    <section className="section-card" aria-label="Trip inputs">
-      <h2 className="section-title">Trip Parameters</h2>
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} component="section" aria-label="Trip inputs">
+      <Typography
+        variant="overline"
+        sx={{ display: "block", fontWeight: 700, color: "text.secondary", mb: 1.5, lineHeight: 1.2 }}
+      >
+        Trip Parameters
+      </Typography>
 
-      <form className="route-form" onSubmit={handleSubmit}>
-        <PlaceField
-          id="origin-input"
-          label="Origin"
-          value={origin}
-          placeholder="e.g. Chicago, IL"
-          onChange={(val) => {
-            setOrigin(val);
-            setOriginCoords(null);
-          }}
-          onSelect={(item) => {
-            setOrigin(item.display_name);
-            setOriginCoords([item.lat, item.lon]);
-          }}
-        />
+      <Box component="form" onSubmit={handleSubmit}>
+        <Stack spacing={1.75}>
+          <PlaceAutocomplete
+            id="origin-input"
+            label="Origin"
+            value={origin}
+            placeholder="e.g. Chicago, IL"
+            onInputChange={(val) => {
+              setOrigin(val);
+              setOriginCoords(null);
+            }}
+            onSelectPlace={(item) => {
+              setOrigin(item.display_name);
+              setOriginCoords([item.lat, item.lon]);
+            }}
+          />
 
-        <PlaceField
-          id="destination-input"
-          label="Destination"
-          value={destination}
-          placeholder="e.g. Denver, CO"
-          onChange={(val) => {
-            setDestination(val);
-            setDestCoords(null);
-          }}
-          onSelect={(item) => {
-            setDestination(item.display_name);
-            setDestCoords([item.lat, item.lon]);
-          }}
-        />
+          <PlaceAutocomplete
+            id="destination-input"
+            label="Destination"
+            value={destination}
+            placeholder="e.g. Denver, CO"
+            onInputChange={(val) => {
+              setDestination(val);
+              setDestCoords(null);
+            }}
+            onSelectPlace={(item) => {
+              setDestination(item.display_name);
+              setDestCoords([item.lat, item.lon]);
+            }}
+          />
 
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="departure-input">
-              <Calendar size={13} aria-hidden="true" />
-              Departure
-            </label>
-            <input
+          <Stack spacing={1.5}>
+            <TextField
               id="departure-input"
+              label="Departure"
               type="datetime-local"
               value={departureTime}
               onChange={(e) => setDepartureTime(e.target.value)}
+              InputLabelProps={{ shrink: true }}
               required
             />
-          </div>
 
-          <div className="field">
-            <label htmlFor="load-input">
-              <Weight size={13} aria-hidden="true" />
-              Load (lb)
-            </label>
-            <input
+            <TextField
               id="load-input"
+              label="Load (lb)"
               type="number"
-              min="0"
-              max="200000"
-              step="500"
+              inputProps={{ min: 0, max: 200000, step: 500 }}
               value={loadWeight}
               onChange={(e) => setLoadWeight(e.target.value)}
               required
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <ScaleOutlinedIcon fontSize="small" color="action" />
+                  </InputAdornment>
+                ),
+              }}
             />
-          </div>
-        </div>
+          </Stack>
 
-        <div className="field">
-          <span className="field-label-text" id="sampling-label">
-            Weather Sampling Interval
-          </span>
-          <div className="interval-group" role="radiogroup" aria-labelledby="sampling-label">
-            {[10, 25, 50].map((mi) => (
-              <button
-                key={mi}
-                type="button"
-                role="radio"
-                aria-checked={intervalMiles === mi}
-                className={`interval-btn ${intervalMiles === mi ? "active" : ""}`}
-                onClick={() => setIntervalMiles(mi)}
-              >
-                Every {mi} mi
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="presets-row" aria-label="Quick route presets">
-          {PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              className="preset-chip"
-              onClick={() => applyPreset(p)}
+          <Box>
+            <Typography
+              variant="caption"
+              sx={{ display: "block", fontWeight: 600, color: "text.secondary", mb: 0.75 }}
+              id="sampling-label"
             >
-              {p.label}
-            </button>
-          ))}
-        </div>
+              Weather Sampling Interval
+            </Typography>
+            <ToggleButtonGroup
+              exclusive
+              fullWidth
+              size="small"
+              value={intervalMiles}
+              onChange={(_, val) => {
+                if (val !== null) setIntervalMiles(val);
+              }}
+              aria-labelledby="sampling-label"
+            >
+              {[10, 25, 50].map((mi) => (
+                <ToggleButton
+                  key={mi}
+                  value={mi}
+                  sx={{
+                    textTransform: "none",
+                    fontWeight: 600,
+                    fontSize: 12.5,
+                    "&.Mui-selected": {
+                      bgcolor: "primary.main",
+                      color: "#ffffff",
+                      "&:hover": { bgcolor: "primary.light" },
+                    },
+                  }}
+                >
+                  Every {mi} mi
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Box>
 
-        <div className="load-hint">
-          <strong>Load wind rules:</strong> ≥55 mph = No Travel (any load) · 45–54 mph + &gt;30,000
-          lb = No Travel · 35–44 mph + &gt;40,000 lb = Severe.
-        </div>
+          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap aria-label="Quick route presets">
+            {PRESETS.map((p) => (
+              <Chip
+                key={p.label}
+                label={p.label}
+                size="small"
+                variant="outlined"
+                onClick={() => applyPreset(p)}
+                sx={{
+                  fontSize: 11,
+                  bgcolor: "#eef3f5",
+                  borderColor: "divider",
+                  "&:hover": { borderColor: "primary.light" },
+                }}
+              />
+            ))}
+          </Stack>
 
-        {error && (
-          <div className="error-banner" role="alert">
-            {error}
-          </div>
-        )}
+          <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.45 }}>
+            <strong>Load wind rules:</strong> ≥55 mph = No Travel (any load) · 45–54 mph + &gt;30,000
+            lb = No Travel · 35–44 mph + &gt;40,000 lb = Severe.
+          </Typography>
 
-        <button id="plan-routes-btn" type="submit" className="primary-btn" disabled={loading}>
-          {loading ? (
-            <>
-              <Loader2 size={16} className="spin" aria-hidden="true" />
-              Analyzing 3 Routes...
-            </>
-          ) : (
-            <>
-              <Navigation size={15} aria-hidden="true" />
-              Compare 3 Safe Routes
-            </>
+          {error && (
+            <Alert severity="error" sx={{ py: 0.5, fontSize: 12.5 }}>
+              {error}
+            </Alert>
           )}
-        </button>
-      </form>
-    </section>
+
+          <Button
+            id="plan-routes-btn"
+            type="submit"
+            variant="contained"
+            size="large"
+            fullWidth
+            disabled={loading}
+            startIcon={
+              loading ? (
+                <CircularProgress size={16} color="inherit" />
+              ) : (
+                <NavigationIcon fontSize="small" />
+              )
+            }
+          >
+            {loading ? "Analyzing 3 Routes..." : "Compare 3 Safe Routes"}
+          </Button>
+        </Stack>
+      </Box>
+    </Paper>
   );
 }
