@@ -129,7 +129,14 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
   );
 }
 
-export default function RouteForm({ initialValues, onSubmit, loading, error }) {
+export default function RouteForm({
+  initialValues,
+  syncedValues,
+  onClearError,
+  onSubmit,
+  loading,
+  error,
+}) {
   const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
   const [origin, setOrigin] = useState(initialValues?.origin || "Chicago, IL");
   const [destination, setDestination] = useState(initialValues?.destination || "Denver, CO");
@@ -140,6 +147,20 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
   );
   const [loadWeight, setLoadWeight] = useState(initialValues?.loadWeight ?? 42000);
   const [intervalMiles, setIntervalMiles] = useState(initialValues?.intervalMiles ?? 25);
+
+  // Keep form fields synchronized on Browser Back/Forward navigation.
+  useEffect(() => {
+    if (!syncedValues) return;
+    if (syncedValues.origin !== undefined) setOrigin(syncedValues.origin);
+    if (syncedValues.destination !== undefined) setDestination(syncedValues.destination);
+    if (syncedValues.departureTime !== undefined) {
+      setDepartureTime(defaultDepartureInput(syncedValues.departureTime));
+    }
+    if (syncedValues.loadWeight !== undefined) setLoadWeight(syncedValues.loadWeight);
+    if (syncedValues.intervalMiles !== undefined) setIntervalMiles(syncedValues.intervalMiles);
+    setOriginCoords(null);
+    setDestCoords(null);
+  }, [syncedValues]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -157,6 +178,7 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
   };
 
   const applyPreset = (preset) => {
+    onClearError?.();
     setOrigin(preset.origin);
     setDestination(preset.destination);
     setOriginCoords(null);
@@ -179,12 +201,14 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
             id="origin-input"
             label="Origin"
             value={origin}
-            placeholder="e.g. Chicago, IL or Lahore, Pakistan"
+            placeholder="e.g. Chicago, IL or Paris, France"
             onInputChange={(val) => {
+              onClearError?.();
               setOrigin(val);
               setOriginCoords(null);
             }}
             onSelectPlace={(item) => {
+              onClearError?.();
               setOrigin(item.display_name);
               setOriginCoords([item.lat, item.lon]);
             }}
@@ -194,12 +218,14 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
             id="destination-input"
             label="Destination"
             value={destination}
-            placeholder="e.g. Denver, CO or Karachi, Pakistan"
+            placeholder="e.g. Denver, CO or Berlin, Germany"
             onInputChange={(val) => {
+              onClearError?.();
               setDestination(val);
               setDestCoords(null);
             }}
             onSelectPlace={(item) => {
+              onClearError?.();
               setDestination(item.display_name);
               setDestCoords([item.lat, item.lon]);
             }}
@@ -211,7 +237,10 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
               label={`Departure (${tzLabel})`}
               type="datetime-local"
               value={departureTime}
-              onChange={(e) => setDepartureTime(e.target.value)}
+              onChange={(e) => {
+                onClearError?.();
+                setDepartureTime(e.target.value);
+              }}
               InputLabelProps={{ shrink: true }}
               required
             />
@@ -222,7 +251,10 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
               type="number"
               inputProps={{ min: 0, max: 200000, step: 500 }}
               value={loadWeight}
-              onChange={(e) => setLoadWeight(e.target.value)}
+              onChange={(e) => {
+                onClearError?.();
+                setLoadWeight(e.target.value);
+              }}
               required
               InputProps={{
                 startAdornment: (
@@ -248,7 +280,10 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
               size="small"
               value={intervalMiles}
               onChange={(_, val) => {
-                if (val !== null) setIntervalMiles(val);
+                if (val !== null) {
+                  onClearError?.();
+                  setIntervalMiles(val);
+                }
               }}
               aria-labelledby="sampling-label"
             >

@@ -178,11 +178,19 @@ export default function MapView({
     if (!map || !result?.routes?.length) return;
     const bounds = L.latLngBounds([]);
     result.routes.forEach((r) => r.coordinates.forEach((pt) => bounds.extend(pt)));
-    if (bounds.isValid()) {
-      corridorBoundsRef.current = bounds;
+    if (!bounds.isValid()) return;
+
+    corridorBoundsRef.current = bounds;
+    const fit = () => {
       map.invalidateSize({ animate: false });
-      map.fitBounds(bounds, { padding: [55, 90] });
-    }
+      map.fitBounds(bounds, { padding: [48, 60], maxZoom: 11 });
+    };
+    const rafId = requestAnimationFrame(fit);
+    const timerId = setTimeout(fit, 140);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
   }, [result]);
 
   useEffect(() => {
@@ -224,6 +232,7 @@ export default function MapView({
         opacity: 0.34,
         lineJoin: "round",
         lineCap: "round",
+        interactive: false,
       }).addTo(group);
 
       const cps = route.checkpoints || [];
@@ -239,6 +248,7 @@ export default function MapView({
           opacity: 0.96,
           lineJoin: "round",
           lineCap: "round",
+          interactive: false,
         }).addTo(group);
       }
 
@@ -246,12 +256,13 @@ export default function MapView({
         const riskColor = RISK_COLORS[cp.risk.level] || RISK_COLORS.Low;
         const isElevated = cp.risk.score >= 2;
         const marker = L.circleMarker([cp.lat, cp.lon], {
-          radius: isElevated ? 7 : 4.5,
+          radius: isElevated ? 7.5 : 5.5,
           fillColor: riskColor,
           color: "#ffffff",
           weight: 1.8,
           fillOpacity: 0.98,
         }).addTo(group);
+        marker.bringToFront();
 
         const condText = cp.weather.condition
           ? `<div style="color:#0c4d5a;font-weight:600;margin-bottom:3px;">${cp.weather.condition} · ${cp.weather.temp_f}°F</div>`
@@ -260,7 +271,8 @@ export default function MapView({
           ? `<div style="margin-top:5px;color:#991b1b;font-weight:600;font-size:11px;">⚠ ${cp.risk.load_rule_applied}</div>`
           : "";
 
-        marker.bindPopup(`
+        marker.bindPopup(
+          `
           <div style="font-family:Inter,sans-serif;font-size:12px;min-width:205px;line-height:1.45;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:3px;">
               <strong>${route.label} · Mile ${cp.mile}</strong>
@@ -273,7 +285,9 @@ export default function MapView({
             <div>Snow: <strong>${cp.weather.snow_in_hr} in/hr</strong> (${cp.risk.snow_risk})</div>
             ${loadNote}
           </div>
-        `);
+        `,
+          { maxWidth: 280, autoPan: true, closeButton: true }
+        );
       });
     });
 

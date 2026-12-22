@@ -51,9 +51,9 @@ export default function Header({ meta, onOpenRules }) {
             <Chip
               size="small"
               icon={<SensorsIcon sx={{ fontSize: "14px !important", color: "inherit !important" }} />}
-              label={`Routing: ${routingSource === "osrm" ? "OSRM Live" : "Simulated Fallback"}`}
+              label={`Routing: ${routingSource === "osrm" ? "OSRM Live" : "Simulated"}`}
               sx={{
-                display: { xs: "none", md: "inline-flex" },
+                display: { xs: "none", sm: "inline-flex" },
                 bgcolor:
                   routingSource === "osrm"
                     ? "rgba(255, 255, 255, 0.14)"
@@ -69,9 +69,9 @@ export default function Header({ meta, onOpenRules }) {
               icon={
                 <ThunderstormIcon sx={{ fontSize: "14px !important", color: "inherit !important" }} />
               }
-              label={`Weather: ${weatherSource === "open-meteo" ? "Open-Meteo Live" : "Simulated Fallback"}`}
+              label={`Weather: ${weatherSource === "open-meteo" ? "Open-Meteo Live" : "Simulated"}`}
               sx={{
-                display: { xs: "none", md: "inline-flex" },
+                display: { xs: "none", sm: "inline-flex" },
                 bgcolor:
                   weatherSource === "open-meteo"
                     ? "rgba(255, 255, 255, 0.14)"

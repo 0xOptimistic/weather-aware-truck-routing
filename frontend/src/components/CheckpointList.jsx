@@ -65,10 +65,40 @@ export default function CheckpointList({ route, requestedInterval, onFocusCheckp
                 {cp.weather.condition || "Forecast"} · {cp.weather.temp_f}°F
               </Typography>
             )}
-            <Stack direction="row" spacing={1.25} sx={{ fontSize: 11.5, color: "text.secondary" }}>
-              <span>Wind {cp.weather.wind_mph} mph</span>
-              <span>Rain {cp.weather.rain_in_hr} in/hr</span>
-              <span>Snow {cp.weather.snow_in_hr} in/hr</span>
+            <Stack direction="row" spacing={1.25} flexWrap="wrap" useFlexGap sx={{ fontSize: 11.5, color: "text.secondary" }}>
+              <Box
+                component="span"
+                sx={
+                  cp.risk.wind_risk_score > 0
+                    ? { fontWeight: 700, color: "text.primary" }
+                    : undefined
+                }
+              >
+                Wind {cp.weather.wind_mph} mph
+                {cp.risk.wind_risk_score > 0 ? ` (${cp.risk.wind_risk})` : ""}
+              </Box>
+              <Box
+                component="span"
+                sx={
+                  cp.risk.rain_risk_score > 0
+                    ? { fontWeight: 700, color: "text.primary" }
+                    : undefined
+                }
+              >
+                Rain {cp.weather.rain_in_hr} in/hr
+                {cp.risk.rain_risk_score > 0 ? ` (${cp.risk.rain_risk})` : ""}
+              </Box>
+              <Box
+                component="span"
+                sx={
+                  cp.risk.snow_risk_score > 0
+                    ? { fontWeight: 700, color: "text.primary" }
+                    : undefined
+                }
+              >
+                Snow {cp.weather.snow_in_hr} in/hr
+                {cp.risk.snow_risk_score > 0 ? ` (${cp.risk.snow_risk})` : ""}
+              </Box>
             </Stack>
             {cp.risk.load_rule_applied && (
               <Box

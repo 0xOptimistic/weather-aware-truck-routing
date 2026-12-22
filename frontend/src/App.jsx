@@ -50,6 +50,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [activeLayer, setActiveLayer] = useState("risk");
   const [heatmapVisible, setHeatmapVisible] = useState(true);
+  const [formSyncValues, setFormSyncValues] = useState(null);
   const activeReqIdRef = useRef(0);
   const didAutoPlanRef = useRef(false);
 
@@ -145,7 +146,7 @@ export default function App() {
     }
   }, [initialValues, handlePlan]);
 
-  // Support browser Back/Forward inside the app without exiting prematurely.
+  // Support browser Back/Forward inside the app without desyncing form inputs vs results.
   useEffect(() => {
     const onPopState = () => {
       const next = readInitialQueryParams();
@@ -153,13 +154,24 @@ export default function App() {
         const fallbackDep = new Date();
         fallbackDep.setMinutes(0, 0, 0);
         fallbackDep.setHours(fallbackDep.getHours() + 1);
+        const resolvedDep = next.departureTime || fallbackDep.toISOString();
+        const resolvedWeight = next.loadWeight ?? 42000;
+        const resolvedInterval = next.intervalMiles ?? 25;
+        setFormSyncValues({
+          origin: next.origin,
+          destination: next.destination,
+          departureTime: resolvedDep,
+          loadWeight: resolvedWeight,
+          intervalMiles: resolvedInterval,
+          _ts: Date.now(),
+        });
         handlePlan(
           {
             origin: next.origin,
             destination: next.destination,
-            departure_time: next.departureTime || fallbackDep.toISOString(),
-            load_weight_lb: next.loadWeight ?? 42000,
-            sampling_interval_miles: next.intervalMiles ?? 25,
+            departure_time: resolvedDep,
+            load_weight_lb: resolvedWeight,
+            sampling_interval_miles: resolvedInterval,
           },
           { pushHistory: false }
         );
@@ -232,6 +244,8 @@ export default function App() {
         >
           <RouteForm
             initialValues={initialValues}
+            syncedValues={formSyncValues}
+            onClearError={() => setError(null)}
             onSubmit={(payload) => handlePlan(payload, { pushHistory: true })}
             loading={loading}
             error={error}
@@ -272,13 +286,61 @@ export default function App() {
 
           {result?.routes?.length > 0 && (
             <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} component="section" aria-label="Route comparison">
-              <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1.25}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" mb={0.75}>
                 <Typography variant="overline" sx={{ fontWeight: 700, color: "text.secondary", lineHeight: 1.2 }}>
                   Route Comparison
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   Every {result.sampling_interval_miles} mi
                 </Typography>
+              </Stack>
+              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap mb={1.25}>
+                <Box
+                  component="span"
+                  sx={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    px: 0.9,
+                    py: 0.25,
+                    borderRadius: 999,
+                    bgcolor: result.meta?.routing_source === "osrm" ? "#e0f2fe" : "#fef3c7",
+                    color: result.meta?.routing_source === "osrm" ? "#0369a1" : "#92400e",
+                  }}
+                >
+                  {result.meta?.routing_source === "osrm" ? "OSRM Live" : "Routing Fallback"}
+                </Box>
+                <Box
+                  component="span"
+                  sx={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    px: 0.9,
+                    py: 0.25,
+                    borderRadius: 999,
+                    bgcolor: result.meta?.weather_source === "open-meteo" ? "#dcfce7" : "#fee2e2",
+                    color: result.meta?.weather_source === "open-meteo" ? "#15803d" : "#991b1b",
+                  }}
+                >
+                  {result.meta?.weather_source === "open-meteo"
+                    ? "Open-Meteo Live"
+                    : "Simulated Weather"}
+                </Box>
+                {typeof result.meta?.timing_ms === "number" && (
+                  <Box
+                    component="span"
+                    sx={{
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      px: 0.9,
+                      py: 0.25,
+                      borderRadius: 999,
+                      bgcolor: "#eef3f5",
+                      color: "text.secondary",
+                    }}
+                  >
+                    {(result.meta.timing_ms / 1000).toFixed(2)}s
+                  </Box>
+                )}
               </Stack>
               <Stack spacing={1.25}>
                 {result.routes.map((route, idx) => (

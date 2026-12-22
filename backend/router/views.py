@@ -103,6 +103,11 @@ def plan_routes_view(request: Request) -> Response:
             "Departure is more than 14 days ahead. Open-Meteo's live forecast window "
             "extends ~14–16 days; checkpoints beyond that use the nearest available forecast hour."
         )
+    elif departure_dt > now_utc + timedelta(hours=48):
+        warnings.append(
+            "Departure is more than 48 hours ahead — extended forecasts are less precise "
+            "than the 0–48h window."
+        )
     elif departure_dt < now_utc - timedelta(hours=24):
         warnings.append(
             "Departure is more than 24 hours in the past; checkpoints match the nearest "

@@ -143,6 +143,6 @@ def geocode_single(query: str) -> dict[str, Any]:
     if not results:
         raise ValueError(
             f"Could not find location: '{query}'. "
-            "Try a city and country/state, e.g. 'Chicago, IL' or 'Lahore, Pakistan'."
+            "Try a city and country/state, e.g. 'Chicago, IL' or 'Paris, France'."
         )
     return results[0]
