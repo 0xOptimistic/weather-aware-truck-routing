@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import math
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -89,22 +88,12 @@ def _fetch_open_meteo_batch(
         "timezone": "UTC",
     }
 
-    last_exc: Exception | None = None
-    for attempt in range(2):
-        try:
-            resp = get_session().get(OPEN_METEO_URL, params=params, timeout=15)
-            resp.raise_for_status()
-            data = resp.json()
-            if isinstance(data, dict):
-                return [data]
-            return data
-        except (requests.Timeout, requests.ConnectionError) as exc:
-            last_exc = exc
-            if attempt == 0:
-                time.sleep(0.3)
-                continue
-    assert last_exc is not None
-    raise last_exc
+    resp = get_session().get(OPEN_METEO_URL, params=params, timeout=(2.5, 6.0))
+    resp.raise_for_status()
+    data = resp.json()
+    if isinstance(data, dict):
+        return [data]
+    return data
 
 
 def _extract_hourly_arrays(location_payload: dict[str, Any]) -> dict[str, Any]:

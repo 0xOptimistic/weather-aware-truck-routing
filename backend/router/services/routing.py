@@ -23,6 +23,7 @@ ROUTE_CACHE_SECONDS = 1800
 def _request_osrm(
     waypoints_latlon: list[tuple[float, float]],
     alternatives: int = 3,
+    timeout: tuple[float, float] = (2.5, 4.5),
 ) -> list[dict[str, Any]]:
     coord_str = ";".join(f"{lon:.5f},{lat:.5f}" for lat, lon in waypoints_latlon)
     url = f"{OSRM_BASE_URL}/{coord_str}"
@@ -34,7 +35,7 @@ def _request_osrm(
             "geometries": "geojson",
             "steps": "false",
         },
-        timeout=10,
+        timeout=timeout,
     )
     resp.raise_for_status()
     payload = resp.json()
@@ -123,7 +124,7 @@ def _fetch_waypoint_route(
 ) -> dict[str, Any] | None:
     wp = perpendicular_waypoint(origin[0], origin[1], destination[0], destination[1], offset)
     try:
-        alt_raw = _request_osrm([origin, wp, destination], alternatives=1)
+        alt_raw = _request_osrm([origin, wp, destination], alternatives=1, timeout=(2.0, 4.0))
         if alt_raw:
             return _parse_osrm_route(alt_raw[0], origin, destination)
     except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:

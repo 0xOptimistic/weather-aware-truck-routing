@@ -90,7 +90,7 @@ def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
                 "countrycodes": "us,ca,mx",
             },
             headers={"User-Agent": USER_AGENT},
-            timeout=6,
+            timeout=(2.0, 3.5),
         )
         resp.raise_for_status()
         data = resp.json()
@@ -118,6 +118,15 @@ def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
 
 def geocode_single(query: str) -> dict[str, Any]:
     """Resolve a free-text place query into a single {display_name, lat, lon} dict."""
+    q = query.strip().lower()
+    for city in FALLBACK_CITIES:
+        if city["name"].lower() == q:
+            return {
+                "display_name": city["name"],
+                "lat": city["lat"],
+                "lon": city["lon"],
+                "source": "built-in",
+            }
     results = search_places(query, limit=1)
     if not results:
         raise ValueError(
