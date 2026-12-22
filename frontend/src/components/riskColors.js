@@ -24,10 +24,23 @@ export function riskClassName(level) {
 }
 
 export function formatDuration(seconds) {
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.round((seconds % 3600) / 60);
+  const totalMins = Math.round((Number(seconds) || 0) / 60);
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
   if (hrs <= 0) return `${mins}m`;
+  if (mins === 0) return `${hrs}h`;
   return `${hrs}h ${mins}m`;
+}
+
+export function getLocalTimeZoneLabel() {
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(
+      new Date()
+    );
+    return parts.find((p) => p.type === "timeZoneName")?.value || "Local";
+  } catch {
+    return "Local";
+  }
 }
 
 export function formatEta(isoString) {
@@ -39,5 +52,6 @@ export function formatEta(isoString) {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 }

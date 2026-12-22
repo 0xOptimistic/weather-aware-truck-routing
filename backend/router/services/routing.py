@@ -1,4 +1,4 @@
-"""OSRM routing service that reliably generates 3 distinct driving route options."""
+"""OSRM routing service returning real drivable road route options."""
 
 from __future__ import annotations
 
@@ -20,6 +20,14 @@ METERS_PER_MILE = 1609.344
 ROUTE_CACHE_SECONDS = 1800
 
 
+class NoDrivingRouteError(ValueError):
+    """Raised when no drivable road route exists between origin and destination."""
+
+
+class RoutingServiceUnavailableError(RuntimeError):
+    """Raised when the upstream routing API cannot be reached or fails."""
+
+
 def _request_osrm(
     waypoints_latlon: list[tuple[float, float]],
     alternatives: int = 3,
@@ -37,6 +45,14 @@ def _request_osrm(
         },
         timeout=timeout,
     )
+    # OSRM returns HTTP 400 with code "NoRoute" / "NoSegment" for unroutable pairs (e.g. ocean).
+    if resp.status_code == 400:
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {}
+        if body.get("code") in {"NoRoute", "NoSegment", "InvalidQuery"}:
+            return []
     resp.raise_for_status()
     payload = resp.json()
     if payload.get("code") != "Ok":
@@ -44,16 +60,44 @@ def _request_osrm(
     return payload.get("routes", [])
 
 
+MAX_ENDPOINT_SNAP_MILES = 50.0
+
+
 def _parse_osrm_route(
     raw: dict[str, Any],
     origin: tuple[float, float],
     destination: tuple[float, float],
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     # GeoJSON coordinates come back as [lon, lat]; convert to [lat, lon] for Leaflet.
     coords_latlon = [(float(lat), float(lon)) for lon, lat in raw["geometry"]["coordinates"]]
+    if not coords_latlon:
+        return None
+
+    # Public OSRM snaps unreachable points across oceans (e.g. NYC -> Lisbon).
+    start_snap = haversine_miles(origin[0], origin[1], coords_latlon[0][0], coords_latlon[0][1])
+    end_snap = haversine_miles(
+        destination[0], destination[1], coords_latlon[-1][0], coords_latlon[-1][1]
+    )
+    if start_snap > MAX_ENDPOINT_SNAP_MILES or end_snap > MAX_ENDPOINT_SNAP_MILES:
+        logger.info(
+            "Rejecting OSRM route due to excessive endpoint snap (start=%.1f mi, end=%.1f mi)",
+            start_snap,
+            end_snap,
+        )
+        return None
+
     distance_miles = float(raw["distance"]) / METERS_PER_MILE
+    straight_line = haversine_miles(origin[0], origin[1], destination[0], destination[1])
+    if distance_miles < straight_line * 0.85:
+        logger.info(
+            "Rejecting OSRM route shorter than straight-line distance (%.1f < %.1f mi)",
+            distance_miles,
+            straight_line,
+        )
+        return None
+
     duration_seconds = float(raw["duration"])
-    midpoint = coords_latlon[len(coords_latlon) // 2] if coords_latlon else origin
+    midpoint = coords_latlon[len(coords_latlon) // 2]
     return {
         "coordinates": coords_latlon,
         "distance_miles": round(distance_miles, 1),
@@ -81,42 +125,6 @@ def _is_distinct_route(candidate: dict[str, Any], existing: list[dict[str, Any]]
     return True
 
 
-def _build_synthetic_route(
-    origin: tuple[float, float],
-    destination: tuple[float, float],
-    offset_fraction: float,
-) -> dict[str, Any]:
-    """Generate a smooth curved fallback corridor if OSRM is unreachable."""
-    lat1, lon1 = origin
-    lat2, lon2 = destination
-    mid_lat, mid_lon = perpendicular_waypoint(lat1, lon1, lat2, lon2, offset_fraction)
-
-    steps = 60
-    coords: list[tuple[float, float]] = []
-    for i in range(steps + 1):
-        t = i / steps
-        lat = (1 - t) ** 2 * lat1 + 2 * (1 - t) * t * mid_lat + t**2 * lat2
-        lon = (1 - t) ** 2 * lon1 + 2 * (1 - t) * t * mid_lon + t**2 * lon2
-        coords.append((round(lat, 5), round(lon, 5)))
-
-    raw_dist = sum(
-        haversine_miles(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1])
-        for i in range(1, len(coords))
-    )
-    # Approximate road curvature multiplier and freight truck average speed (58 mph).
-    road_dist = raw_dist * 1.12
-    duration_sec = (road_dist / 58.0) * 3600.0
-    midpoint = coords[len(coords) // 2]
-    direction = describe_corridor_direction(origin, destination, midpoint)
-    return {
-        "coordinates": coords,
-        "distance_miles": round(road_dist, 1),
-        "duration_seconds": round(duration_sec),
-        "summary": f"{direction} (estimated)",
-        "source": "simulated",
-    }
-
-
 def _fetch_waypoint_route(
     origin: tuple[float, float],
     destination: tuple[float, float],
@@ -136,7 +144,10 @@ def fetch_three_routes(
     origin: tuple[float, float],
     destination: tuple[float, float],
 ) -> list[dict[str, Any]]:
-    """Return 3 distinct route options between origin and destination (lat, lon)."""
+    """Return up to 3 distinct real driving route options between origin and destination.
+
+    Never fabricates synthetic routes across oceans or unroutable terrain.
+    """
     cache_key = make_cache_key(
         "osrm",
         f"{round(origin[0], 3)},{round(origin[1], 3)}"
@@ -150,19 +161,32 @@ def fetch_three_routes(
         ]
 
     routes: list[dict[str, Any]] = []
+    primary_failed = False
     try:
         primary_raw = _request_osrm([origin, destination], alternatives=3)
-        for idx, raw in enumerate(primary_raw):
+        for raw in primary_raw:
             parsed = _parse_osrm_route(raw, origin, destination)
-            if idx == 0 or _is_distinct_route(parsed, routes):
+            if not parsed:
+                continue
+            if not routes or _is_distinct_route(parsed, routes):
                 routes.append(parsed)
             if len(routes) >= 3:
                 break
     except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:
         logger.warning("Primary OSRM request failed: %s", exc)
+        primary_failed = True
+
+    if not routes:
+        if primary_failed:
+            raise RoutingServiceUnavailableError(
+                "The routing service is temporarily unavailable. Please try again in a moment."
+            )
+        raise NoDrivingRouteError(
+            "No drivable road route exists between these locations."
+        )
 
     # If OSRM returned fewer than 3 distinct routes, query 4 perpendicular detours concurrently.
-    if routes and len(routes) < 3:
+    if len(routes) < 3:
         offsets = [0.16, -0.16, 0.28, -0.28]
         with ThreadPoolExecutor(max_workers=4) as executor:
             futures = [
@@ -175,14 +199,6 @@ def fetch_three_routes(
                     routes.append(parsed)
                 if len(routes) >= 3:
                     break
-
-    # Complete fallback if upstream OSRM is unavailable or still short of 3 options.
-    for offset in (0.0, 0.18, -0.18):
-        if len(routes) >= 3:
-            break
-        candidate = _build_synthetic_route(origin, destination, offset)
-        if not routes or _is_distinct_route(candidate, routes):
-            routes.append(candidate)
 
     final_routes = routes[:3]
     for idx, route in enumerate(final_routes):

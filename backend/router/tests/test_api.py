@@ -1,9 +1,68 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import requests
 from django.core.cache import cache
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
+
+
+def _mock_osrm_response():
+    """Return 3 realistic drivable Chicago -> Omaha test polylines."""
+    def _route(mid_lat, dist_m, dur_s):
+        return {
+            "distance": dist_m,
+            "duration": dur_s,
+            "geometry": {
+                "coordinates": [
+                    [-87.6298, 41.8781],
+                    [-91.5, mid_lat],
+                    [-95.9345, 41.2565],
+                ]
+            },
+        }
+
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "code": "Ok",
+                "routes": [
+                    _route(41.6, 740_000, 25_000),
+                    _route(42.4, 790_000, 27_500),
+                    _route(40.7, 810_000, 28_400),
+                ],
+            }
+
+    return _Resp()
+
+
+class _MockOSRMSession:
+    def get(self, *args, **kwargs):
+        return _mock_osrm_response()
+
+
+class _NoRouteOSRMSession:
+    def get(self, *args, **kwargs):
+        class _Resp:
+            status_code = 400
+
+            def raise_for_status(self):
+                raise AssertionError("Should handle OSRM NoRoute cleanly")
+
+            def json(self):
+                return {"code": "NoRoute", "message": "Impossible route between points"}
+
+        return _Resp()
+
+
+class _FailingSession:
+    def get(self, *args, **kwargs):
+        raise requests.ConnectionError("offline")
 
 
 class RoutePlanAPITests(SimpleTestCase):
@@ -58,12 +117,53 @@ class RoutePlanAPITests(SimpleTestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("5 miles", resp.json()["error"])
 
-    def test_plan_routes_returns_three_ranked_routes_and_structured_heatmap(self):
+    def test_plan_routes_rejects_unroutable_ocean_pair_with_422(self):
+        with patch(
+            "router.services.routing.get_session",
+            side_effect=lambda: _NoRouteOSRMSession(),
+        ):
+            resp = self.client.post(
+                "/api/routes/plan/",
+                {
+                    "origin": "New York, NY",
+                    "destination": "London, UK",
+                    "departure_time": "2026-12-22T12:00:00Z",
+                    "load_weight_lb": 40000,
+                    "sampling_interval_miles": 25,
+                    "origin_coords": [40.7128, -74.0060],
+                    "destination_coords": [51.5072, -0.1276],
+                },
+                format="json",
+            )
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("No drivable road route", resp.json()["error"])
+
+    def test_plan_routes_returns_503_when_routing_service_down(self):
+        with patch(
+            "router.services.routing.get_session",
+            side_effect=lambda: _FailingSession(),
+        ):
+            resp = self.client.post(
+                "/api/routes/plan/",
+                {
+                    "origin": "Chicago, IL",
+                    "destination": "Omaha, NE",
+                    "departure_time": "2026-12-22T12:00:00Z",
+                    "load_weight_lb": 45000,
+                    "sampling_interval_miles": 50,
+                    "origin_coords": [41.8781, -87.6298],
+                    "destination_coords": [41.2565, -95.9345],
+                },
+                format="json",
+            )
+        self.assertEqual(resp.status_code, 503)
+
+    def test_plan_routes_warns_loudly_on_simulated_weather_and_zero_load(self):
         far_future = (datetime.now(UTC) + timedelta(days=20)).isoformat()
         with (
             patch(
                 "router.services.routing.get_session",
-                side_effect=lambda: _FailingSession(),
+                side_effect=lambda: _MockOSRMSession(),
             ),
             patch(
                 "router.services.weather.get_session",
@@ -76,7 +176,7 @@ class RoutePlanAPITests(SimpleTestCase):
                     "origin": "Chicago, IL",
                     "destination": "Omaha, NE",
                     "departure_time": far_future,
-                    "load_weight_lb": 45000,
+                    "load_weight_lb": 0,
                     "sampling_interval_miles": 50,
                     "origin_coords": [41.8781, -87.6298],
                     "destination_coords": [41.2565, -95.9345],
@@ -94,7 +194,11 @@ class RoutePlanAPITests(SimpleTestCase):
         self.assertIn("effective_interval_miles", payload["routes"][0])
         self.assertIn("condition", payload["routes"][0]["checkpoints"][0]["weather"])
         self.assertIn("timing_ms", payload["meta"])
-        self.assertGreaterEqual(len(payload["warnings"]), 1)
+
+        joined_warnings = " ".join(payload["warnings"])
+        self.assertIn("SIMULATED", joined_warnings.upper())
+        self.assertIn("0 lb", joined_warnings)
+        self.assertIn("14 days", joined_warnings)
 
         hm = payload["heatmap"]
         self.assertEqual(hm["rows"], 6)
@@ -103,10 +207,3 @@ class RoutePlanAPITests(SimpleTestCase):
         self.assertEqual(len(hm["frames"]), 49)
         self.assertIn("min_lat", hm["bounds"])
         self.assertIn("max_lon", hm["bounds"])
-
-
-class _FailingSession:
-    def get(self, *args, **kwargs):
-        import requests
-
-        raise requests.ConnectionError("offline")

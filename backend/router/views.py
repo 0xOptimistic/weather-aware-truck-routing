@@ -13,7 +13,11 @@ from .serializers import RoutePlanRequestSerializer
 from .services.geocoding import geocode_single, search_places
 from .services.geometry import build_corridor_grid, haversine_miles, sample_route_checkpoints
 from .services.risk import rank_and_recommend_routes, summarize_route_risk
-from .services.routing import fetch_three_routes
+from .services.routing import (
+    NoDrivingRouteError,
+    RoutingServiceUnavailableError,
+    fetch_three_routes,
+)
 from .services.weather import fetch_weather_for_routes_and_heatmap
 
 
@@ -105,7 +109,26 @@ def plan_routes_view(request: Request) -> Response:
             "available forecast hour."
         )
 
-    routes = fetch_three_routes(origin_pt, dest_pt)
+    if load_weight_lb == 0:
+        warnings.append(
+            "Load weight is 0 lb — wind load-override rules (>30,000 lb / >40,000 lb) "
+            "are inactive."
+        )
+
+    try:
+        routes = fetch_three_routes(origin_pt, dest_pt)
+    except NoDrivingRouteError:
+        return Response(
+            {
+                "error": (
+                    f"No drivable road route exists between '{origin_geo['display_name']}' "
+                    f"and '{dest_geo['display_name']}'."
+                )
+            },
+            status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    except RoutingServiceUnavailableError as exc:
+        return Response({"error": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     all_coords_tuples: list[list[tuple[float, float]]] = []
     route_checkpoints: list[list[dict]] = []
@@ -124,7 +147,7 @@ def plan_routes_view(request: Request) -> Response:
 
     corridor_grid = build_corridor_grid(all_coords_tuples, rows=6, cols=8)
 
-    # Fetch weather for all 3 routes and the 0-48h corridor heatmap in one deduplicated pass.
+    # Fetch weather for all routes and the 0-48h corridor heatmap in one deduplicated pass.
     enriched_route_cps, heatmap, weather_source = fetch_weather_for_routes_and_heatmap(
         route_checkpoints=route_checkpoints,
         corridor_grid=corridor_grid,
@@ -132,6 +155,14 @@ def plan_routes_view(request: Request) -> Response:
         load_weight_lb=load_weight_lb,
         hours=49,
     )
+    if weather_source != "open-meteo":
+        warnings.insert(
+            0,
+            "LIVE WEATHER UNAVAILABLE — Showing simulated fallback data only. "
+            "Do NOT use these risk levels, load-rule alerts, or recommendations "
+            "for real dispatch decisions.",
+        )
+
     for route, enriched in zip(routes, enriched_route_cps, strict=True):
         route["checkpoints"] = enriched
         route["checkpoint_count"] = len(enriched)

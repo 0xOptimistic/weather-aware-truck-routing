@@ -302,7 +302,10 @@ def _build_reason(winner: dict[str, Any], runner_up: dict[str, Any] | None) -> s
             f"Lowest average weather risk score ({ws['average_risk_score']:.2f} vs "
             f"{rs['average_risk_score']:.2f} on {runner_up['label']})."
         )
-    time_diff_min = max(0, round((runner_up["duration_seconds"] - winner["duration_seconds"]) / 60))
+    time_diff_min = max(
+        0,
+        round(runner_up["duration_seconds"] / 60) - round(winner["duration_seconds"] / 60),
+    )
     return (
         f"Comparable weather risk with the shortest travel time "
         f"({time_diff_min} min faster than {runner_up['label']})."

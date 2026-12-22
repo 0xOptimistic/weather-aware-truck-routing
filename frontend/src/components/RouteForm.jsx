@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Autocomplete,
@@ -18,6 +18,7 @@ import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
 import NavigationIcon from "@mui/icons-material/Navigation";
 import ScaleOutlinedIcon from "@mui/icons-material/ScaleOutlined";
 import { searchPlaces } from "../api/routingApi";
+import { getLocalTimeZoneLabel } from "./riskColors";
 
 const PRESETS = [
   { label: "Chicago → Denver", origin: "Chicago, IL", destination: "Denver, CO", load: 42000 },
@@ -25,28 +26,57 @@ const PRESETS = [
   { label: "Seattle → Salt Lake", origin: "Seattle, WA", destination: "Salt Lake City, UT", load: 46000 },
 ];
 
-function defaultDepartureInput() {
+function toDatetimeLocalValue(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+function defaultDepartureInput(initialIso) {
+  if (initialIso) {
+    const parsed = new Date(initialIso);
+    if (!Number.isNaN(parsed.getTime())) {
+      return toDatetimeLocalValue(parsed);
+    }
+  }
   const now = new Date();
   now.setMinutes(0, 0, 0);
   now.setHours(now.getHours() + 1);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(
-    now.getHours()
-  )}:${pad(now.getMinutes())}`;
+  return toDatetimeLocalValue(now);
 }
 
 function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSelectPlace }) {
   const [options, setOptions] = useState([]);
+  const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
+  const reqIdRef = useRef(0);
 
   useEffect(() => {
+    // Clear stale options immediately when input changes so users never misclick a previous city.
+    setOptions([]);
     if (!open || value.trim().length < 2) {
-      setOptions([]);
+      setSearching(false);
       return;
     }
+    const reqId = ++reqIdRef.current;
+    setSearching(true);
     const timer = setTimeout(async () => {
-      const results = await searchPlaces(value);
-      setOptions(results);
+      try {
+        const results = await searchPlaces(value);
+        if (reqId !== reqIdRef.current) return;
+        // Deduplicate client-side as well.
+        const seen = new Set();
+        const unique = results.filter((item) => {
+          const key = `${(item.display_name || "").trim().toLowerCase()}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        setOptions(unique);
+      } finally {
+        if (reqId === reqIdRef.current) setSearching(false);
+      }
     }, 280);
     return () => clearTimeout(timer);
   }, [value, open]);
@@ -54,7 +84,8 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
   return (
     <Autocomplete
       freeSolo
-      open={open && options.length > 0}
+      loading={searching}
+      open={open && (searching || options.length > 0)}
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
       options={options}
@@ -85,6 +116,12 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
                 <LocationOnOutlinedIcon fontSize="small" color="action" />
               </InputAdornment>
             ),
+            endAdornment: (
+              <>
+                {searching ? <CircularProgress color="inherit" size={16} /> : null}
+                {params.InputProps.endAdornment}
+              </>
+            ),
           }}
         />
       )}
@@ -93,11 +130,14 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
 }
 
 export default function RouteForm({ initialValues, onSubmit, loading, error }) {
+  const tzLabel = useMemo(() => getLocalTimeZoneLabel(), []);
   const [origin, setOrigin] = useState(initialValues?.origin || "Chicago, IL");
   const [destination, setDestination] = useState(initialValues?.destination || "Denver, CO");
   const [originCoords, setOriginCoords] = useState(null);
   const [destCoords, setDestCoords] = useState(null);
-  const [departureTime, setDepartureTime] = useState(defaultDepartureInput);
+  const [departureTime, setDepartureTime] = useState(() =>
+    defaultDepartureInput(initialValues?.departureTime)
+  );
   const [loadWeight, setLoadWeight] = useState(initialValues?.loadWeight ?? 42000);
   const [intervalMiles, setIntervalMiles] = useState(initialValues?.intervalMiles ?? 25);
 
@@ -139,7 +179,7 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
             id="origin-input"
             label="Origin"
             value={origin}
-            placeholder="e.g. Chicago, IL"
+            placeholder="e.g. Chicago, IL or Lahore, Pakistan"
             onInputChange={(val) => {
               setOrigin(val);
               setOriginCoords(null);
@@ -154,7 +194,7 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
             id="destination-input"
             label="Destination"
             value={destination}
-            placeholder="e.g. Denver, CO"
+            placeholder="e.g. Denver, CO or Karachi, Pakistan"
             onInputChange={(val) => {
               setDestination(val);
               setDestCoords(null);
@@ -168,7 +208,7 @@ export default function RouteForm({ initialValues, onSubmit, loading, error }) {
           <Stack spacing={1.5}>
             <TextField
               id="departure-input"
-              label="Departure"
+              label={`Departure (${tzLabel})`}
               type="datetime-local"
               value={departureTime}
               onChange={(e) => setDepartureTime(e.target.value)}

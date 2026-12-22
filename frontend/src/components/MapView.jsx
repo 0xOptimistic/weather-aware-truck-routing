@@ -158,7 +158,13 @@ export default function MapView({
     mapRef.current = map;
     setMapReady(map);
 
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    resizeObserver.observe(containerRef.current);
+
     return () => {
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
       vectorGroupRef.current = null;
@@ -174,6 +180,7 @@ export default function MapView({
     result.routes.forEach((r) => r.coordinates.forEach((pt) => bounds.extend(pt)));
     if (bounds.isValid()) {
       corridorBoundsRef.current = bounds;
+      map.invalidateSize({ animate: false });
       map.fitBounds(bounds, { padding: [55, 90] });
     }
   }, [result]);
@@ -378,6 +385,30 @@ export default function MapView({
           activeLayer={activeLayer}
           visible={heatmapVisible}
         />
+      )}
+
+      {result?.meta?.weather_source && result.meta.weather_source !== "open-meteo" && (
+        <Paper
+          role="alert"
+          elevation={4}
+          sx={{
+            position: "absolute",
+            top: 56,
+            left: "50%",
+            transform: "translateX(-50%)",
+            bgcolor: "#b91c1c",
+            color: "#ffffff",
+            px: 1.75,
+            py: 0.65,
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 700,
+            whiteSpace: "nowrap",
+            zIndex: 520,
+          }}
+        >
+          ⚠ Simulated Weather — Do not use for dispatch
+        </Paper>
       )}
 
       {result && (

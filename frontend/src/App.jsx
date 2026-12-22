@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Alert, Box, Paper, Skeleton, Stack, Typography } from "@mui/material";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, AlertTitle, Box, Paper, Skeleton, Stack, Typography } from "@mui/material";
 import Header from "./components/Header";
 import RouteForm from "./components/RouteForm";
 import RouteCard from "./components/RouteCard";
@@ -14,6 +14,7 @@ function readInitialQueryParams() {
   const params = new URLSearchParams(window.location.search);
   const origin = params.get("origin") || undefined;
   const destination = params.get("destination") || undefined;
+  const departureTime = params.get("departure") || undefined;
 
   const weightParam = params.get("weight");
   const rawWeight =
@@ -25,7 +26,7 @@ function readInitialQueryParams() {
   const rawInterval =
     intervalParam !== null && intervalParam.trim() !== "" ? Number(intervalParam) : NaN;
   const intervalMiles = [10, 25, 50].includes(rawInterval) ? rawInterval : undefined;
-  return { origin, destination, loadWeight, intervalMiles };
+  return { origin, destination, departureTime, loadWeight, intervalMiles };
 }
 
 function shortPlaceName(displayName) {
@@ -49,6 +50,8 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [activeLayer, setActiveLayer] = useState("risk");
   const [heatmapVisible, setHeatmapVisible] = useState(true);
+  const activeReqIdRef = useRef(0);
+  const didAutoPlanRef = useRef(false);
 
   const maxHour = Math.max(0, (result?.heatmap?.frames?.length || 1) - 1);
 
@@ -75,25 +78,36 @@ export default function App() {
     return result.routes.find((r) => r.id === selectedRouteId) || result.routes[0];
   }, [result, selectedRouteId]);
 
-  const handlePlan = async (payload) => {
+  const handlePlan = useCallback(async (payload, { pushHistory = true } = {}) => {
+    const reqId = ++activeReqIdRef.current;
+    // Clear stale routes/map immediately so old corridor data is never misread during loading or after errors.
+    setResult(null);
+    setSelectedRouteId(null);
+    setFocusedCheckpoint(null);
+    setHourIndex(0);
     setLoading(true);
     setError(null);
     setPlaying(false);
-    setFocusedCheckpoint(null);
-    setAnnouncement("Analyzing 3 routes and weather forecasts.");
+    setAnnouncement("Analyzing driving routes and weather forecasts.");
+
     try {
       const data = await planRoutes(payload);
+      if (reqId !== activeReqIdRef.current) return;
+
       setResult(data);
       const recommended = data.routes?.find((r) => r.is_recommended) || data.routes?.[0];
       setSelectedRouteId(recommended?.id || null);
       setHourIndex(0);
 
-      const url = new URL(window.location.href);
-      url.searchParams.set("origin", payload.origin);
-      url.searchParams.set("destination", payload.destination);
-      url.searchParams.set("weight", String(payload.load_weight_lb));
-      url.searchParams.set("interval", String(payload.sampling_interval_miles));
-      window.history.replaceState({}, "", url.toString());
+      if (pushHistory) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("origin", payload.origin);
+        url.searchParams.set("destination", payload.destination);
+        url.searchParams.set("departure", payload.departure_time);
+        url.searchParams.set("weight", String(payload.load_weight_lb));
+        url.searchParams.set("interval", String(payload.sampling_interval_miles));
+        window.history.pushState({ payload }, "", url.toString());
+      }
 
       if (recommended) {
         setAnnouncement(
@@ -101,13 +115,73 @@ export default function App() {
         );
       }
     } catch (err) {
+      if (reqId !== activeReqIdRef.current) return;
       const msg = err.message || "Failed to plan routes.";
       setError(msg);
       setAnnouncement(`Error: ${msg}`);
     } finally {
-      setLoading(false);
+      if (reqId === activeReqIdRef.current) setLoading(false);
     }
-  };
+  }, []);
+
+  // Auto-load trip on refresh if URL contains origin & destination.
+  useEffect(() => {
+    if (didAutoPlanRef.current) return;
+    didAutoPlanRef.current = true;
+    if (initialValues.origin && initialValues.destination) {
+      const fallbackDep = new Date();
+      fallbackDep.setMinutes(0, 0, 0);
+      fallbackDep.setHours(fallbackDep.getHours() + 1);
+      handlePlan(
+        {
+          origin: initialValues.origin,
+          destination: initialValues.destination,
+          departure_time: initialValues.departureTime || fallbackDep.toISOString(),
+          load_weight_lb: initialValues.loadWeight ?? 42000,
+          sampling_interval_miles: initialValues.intervalMiles ?? 25,
+        },
+        { pushHistory: false }
+      );
+    }
+  }, [initialValues, handlePlan]);
+
+  // Support browser Back/Forward inside the app without exiting prematurely.
+  useEffect(() => {
+    const onPopState = () => {
+      const next = readInitialQueryParams();
+      if (next.origin && next.destination) {
+        const fallbackDep = new Date();
+        fallbackDep.setMinutes(0, 0, 0);
+        fallbackDep.setHours(fallbackDep.getHours() + 1);
+        handlePlan(
+          {
+            origin: next.origin,
+            destination: next.destination,
+            departure_time: next.departureTime || fallbackDep.toISOString(),
+            load_weight_lb: next.loadWeight ?? 42000,
+            sampling_interval_miles: next.intervalMiles ?? 25,
+          },
+          { pushHistory: false }
+        );
+      } else {
+        activeReqIdRef.current += 1;
+        setLoading(false);
+        setError(null);
+        setResult(null);
+        setSelectedRouteId(null);
+        setFocusedCheckpoint(null);
+        setHourIndex(0);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [handlePlan]);
+
+  const isSimulatedWeather = result?.meta?.weather_source && result.meta.weather_source !== "open-meteo";
+  const nonSimulatedWarnings = useMemo(
+    () => (result?.warnings || []).filter((w) => !w.toUpperCase().includes("SIMULATED")),
+    [result]
+  );
 
   return (
     <Box
@@ -158,14 +232,24 @@ export default function App() {
         >
           <RouteForm
             initialValues={initialValues}
-            onSubmit={handlePlan}
+            onSubmit={(payload) => handlePlan(payload, { pushHistory: true })}
             loading={loading}
             error={error}
           />
 
-          {result?.warnings?.length > 0 && (
+          {isSimulatedWeather && (
+            <Alert severity="error" variant="filled" sx={{ fontSize: 12.5 }}>
+              <AlertTitle sx={{ fontWeight: 700, fontSize: 13 }}>
+                Live Weather Unavailable — Simulated Data
+              </AlertTitle>
+              Open-Meteo could not be reached. Do <strong>not</strong> use these risk levels,
+              load-rule alerts, or recommendations for real dispatch decisions. Retry shortly.
+            </Alert>
+          )}
+
+          {nonSimulatedWarnings.length > 0 && (
             <Alert severity="warning" sx={{ fontSize: 12 }}>
-              {result.warnings.map((w, i) => (
+              {nonSimulatedWarnings.map((w, i) => (
                 <Typography key={i} variant="caption" sx={{ display: "block", lineHeight: 1.4 }}>
                   {w}
                 </Typography>
@@ -173,7 +257,7 @@ export default function App() {
             </Alert>
           )}
 
-          {loading && !result && (
+          {loading && (
             <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} aria-label="Loading route options">
               <Typography variant="overline" sx={{ display: "block", fontWeight: 700, color: "text.secondary", mb: 1 }}>
                 Evaluating Corridors…

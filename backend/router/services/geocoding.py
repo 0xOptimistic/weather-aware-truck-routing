@@ -93,16 +93,29 @@ def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
         )
         resp.raise_for_status()
         data = resp.json()
-        results = [
-            {
-                "display_name": item["display_name"],
-                "lat": float(item["lat"]),
-                "lon": float(item["lon"]),
-                "source": "nominatim",
-            }
-            for item in data
-            if "lat" in item and "lon" in item
-        ]
+        seen_names: set[str] = set()
+        seen_coords: set[tuple[float, float]] = set()
+        results: list[dict[str, Any]] = []
+        for item in data:
+            if "lat" not in item or "lon" not in item:
+                continue
+            lat = float(item["lat"])
+            lon = float(item["lon"])
+            name = item["display_name"]
+            name_key = name.strip().lower()
+            coord_key = (round(lat, 2), round(lon, 2))
+            if name_key in seen_names or coord_key in seen_coords:
+                continue
+            seen_names.add(name_key)
+            seen_coords.add(coord_key)
+            results.append(
+                {
+                    "display_name": name,
+                    "lat": lat,
+                    "lon": lon,
+                    "source": "nominatim",
+                }
+            )
         if results:
             cache.set(cache_key, results, timeout=3600)
             return results
