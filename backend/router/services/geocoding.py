@@ -87,7 +87,6 @@ def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
                 "q": cleaned,
                 "format": "jsonv2",
                 "limit": limit,
-                "countrycodes": "us,ca,mx",
             },
             headers={"User-Agent": USER_AGENT},
             timeout=(2.0, 3.5),
@@ -130,6 +129,7 @@ def geocode_single(query: str) -> dict[str, Any]:
     results = search_places(query, limit=1)
     if not results:
         raise ValueError(
-            f"Could not find location: '{query}'. Try a city and state, e.g. 'Chicago, IL'."
+            f"Could not find location: '{query}'. "
+            "Try a city and country/state, e.g. 'Chicago, IL' or 'Lahore, Pakistan'."
         )
     return results[0]
