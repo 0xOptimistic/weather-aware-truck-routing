@@ -131,6 +131,7 @@ export default function MapView({
   const truckMarkerRef = useRef(null);
   const corridorBoundsRef = useRef(null);
   const [mapReady, setMapReady] = useState(null);
+  const [legendOpen, setLegendOpen] = useState(false);
   const onSelectRouteRef = useRef(onSelectRoute);
   onSelectRouteRef.current = onSelectRoute;
 
@@ -382,11 +383,11 @@ export default function MapView({
       {result && (
         <Stack
           direction="row"
-          spacing={1}
+          spacing={0.75}
           sx={{
             position: "absolute",
             top: { xs: "auto", md: 12 },
-            bottom: { xs: 112, md: "auto" },
+            bottom: { xs: 152, md: "auto" },
             left: { xs: 12, md: 54 },
             zIndex: 500,
           }}
@@ -431,13 +432,38 @@ export default function MapView({
         </Stack>
       )}
 
+      <Button
+        id="toggle-legend-btn"
+        variant="contained"
+        size="small"
+        onClick={() => setLegendOpen((open) => !open)}
+        aria-expanded={legendOpen}
+        sx={{
+          display: { xs: "inline-flex", md: "none" },
+          position: "absolute",
+          top: 12,
+          right: 12,
+          zIndex: 510,
+          borderRadius: 999,
+          bgcolor: legendOpen ? "primary.main" : "rgba(255, 255, 255, 0.95)",
+          color: legendOpen ? "#ffffff" : "text.primary",
+          border: "1px solid",
+          borderColor: legendOpen ? "primary.main" : "#b8c9d0",
+          px: 1.5,
+          "&:hover": { bgcolor: legendOpen ? "primary.light" : "#ffffff" },
+        }}
+      >
+        {legendOpen ? "Hide Legend" : "Legend"}
+      </Button>
+
       <Paper
         elevation={3}
         aria-label="Risk and heatmap legend"
         sx={{
+          display: { xs: legendOpen ? "block" : "none", md: "block" },
           position: "absolute",
-          top: 14,
-          right: 14,
+          top: { xs: 50, md: 14 },
+          right: { xs: 12, md: 14 },
           p: 1.5,
           minWidth: 162,
           borderRadius: 2.5,
