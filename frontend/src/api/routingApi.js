@@ -8,6 +8,23 @@ export async function searchPlaces(query) {
   return data.results || [];
 }
 
+export async function reverseGeocode(lat, lon) {
+  try {
+    const res = await fetch(
+      `${API_BASE}/reverse-geocode/?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`
+    );
+    if (!res.ok) throw new Error("Reverse geocode failed");
+    return await res.json();
+  } catch {
+    return {
+      display_name: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+      lat,
+      lon,
+      source: "gps",
+    };
+  }
+}
+
 export async function planRoutes(payload) {
   const res = await fetch(`${API_BASE}/routes/plan/`, {
     method: "POST",

@@ -66,6 +66,45 @@ def describe_wmo_code(code: int | float | None) -> str:
     return WMO_DESCRIPTIONS.get(int(code), "Mixed conditions")
 
 
+SNOW_WMO_CODES = {71, 73, 75, 77, 85, 86}
+RAIN_WMO_CODES = {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82}
+
+
+def describe_condition(
+    wmo_code: int | float | None,
+    snow_in_hr: float,
+    rain_in_hr: float,
+) -> str:
+    """Label conditions by measured precipitation rate so wording matches risk thresholds."""
+    if snow_in_hr > 3.0:
+        return "Extreme snow"
+    if snow_in_hr >= 2.0:
+        return "Heavy snow"
+    if snow_in_hr >= 1.0:
+        return "Steady snow"
+    if snow_in_hr >= 0.5:
+        return "Moderate snow"
+    if snow_in_hr > 0:
+        return "Light snow"
+    if rain_in_hr > 1.00:
+        return "Extreme rain"
+    if rain_in_hr >= 0.50:
+        return "Heavy rain"
+    if rain_in_hr >= 0.25:
+        return "Steady rain"
+    if rain_in_hr >= 0.10:
+        return "Moderate rain"
+    if rain_in_hr > 0:
+        return "Light rain"
+
+    code = int(wmo_code) if wmo_code is not None else 0
+    if code in SNOW_WMO_CODES:
+        return "Snow flurries"
+    if code in RAIN_WMO_CODES:
+        return "Light drizzle"
+    return describe_wmo_code(code)
+
+
 def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
@@ -289,7 +328,7 @@ def _apply_series_to_checkpoints(
             "snow_in_hr": snow,
             "temp_f": temp,
             "weather_code": wmo,
-            "condition": describe_wmo_code(wmo),
+            "condition": describe_condition(wmo, snow, rain),
             "forecast_time": series["times"][idx] if series["times"] else cp["eta"],
         }
         cp["risk"] = risk.to_dict()
@@ -377,7 +416,11 @@ def fetch_weather_for_routes_and_heatmap(
         all_points.append((p["lat"], p["lon"]))
     grid_end = len(all_points)
 
-    forecast_days = max(4, min(16, math.ceil((max_eta_hours + 12) / 24.0)))
+    dep_utc = _ensure_utc(departure_dt)
+    now_utc = datetime.now(UTC)
+    lead_hours = max(0.0, (dep_utc - now_utc).total_seconds() / 3600.0)
+    horizon_hours = max(48.0, lead_hours + max(float(hours - 1), max_eta_hours) + 6.0)
+    forecast_days = max(4, min(16, math.ceil(horizon_hours / 24.0)))
     all_series, source = fetch_hourly_series_for_points(
         all_points, base_dt=departure_dt, forecast_days=forecast_days
     )
@@ -409,7 +452,11 @@ def enrich_checkpoints_with_weather(
         return checkpoints, "open-meteo"
     coords = [(cp["lat"], cp["lon"]) for cp in checkpoints]
     max_hours = max(cp["eta_hours_from_start"] for cp in checkpoints)
-    forecast_days = max(3, min(16, math.ceil((max_hours + 12) / 24.0)))
+    dep_utc = _ensure_utc(departure_dt)
+    now_utc = datetime.now(UTC)
+    lead_hours = max(0.0, (dep_utc - now_utc).total_seconds() / 3600.0)
+    horizon_hours = max(48.0, lead_hours + max_hours + 6.0)
+    forecast_days = max(3, min(16, math.ceil(horizon_hours / 24.0)))
     series_list, source = fetch_hourly_series_for_points(
         coords, base_dt=departure_dt, forecast_days=forecast_days
     )
@@ -425,8 +472,13 @@ def build_heatmap_timeline(
     """Fetch 0..48h hourly weather for the structured corridor grid."""
     grid_points: list[dict[str, float]] = corridor_grid.get("points", [])
     coords = [(p["lat"], p["lon"]) for p in grid_points]
+    dep_utc = _ensure_utc(departure_dt)
+    now_utc = datetime.now(UTC)
+    lead_hours = max(0.0, (dep_utc - now_utc).total_seconds() / 3600.0)
+    horizon_hours = max(48.0, lead_hours + float(hours - 1) + 6.0)
+    forecast_days = max(4, min(16, math.ceil(horizon_hours / 24.0)))
     series_list, source = fetch_hourly_series_for_points(
-        coords, base_dt=departure_dt, forecast_days=4
+        coords, base_dt=departure_dt, forecast_days=forecast_days
     )
     return _assemble_heatmap(
         corridor_grid=corridor_grid,

@@ -207,3 +207,34 @@ class RoutePlanAPITests(SimpleTestCase):
         self.assertEqual(len(hm["frames"]), 49)
         self.assertIn("min_lat", hm["bounds"])
         self.assertIn("max_lon", hm["bounds"])
+
+    def test_describe_condition_matches_risk_thresholds(self):
+        from router.services.weather import describe_condition
+
+        # WMO 75 (heavy snow code) with only 0.386 in/hr must NOT say "Heavy snow".
+        self.assertEqual(describe_condition(75, snow_in_hr=0.386, rain_in_hr=0.0), "Light snow")
+        self.assertEqual(describe_condition(73, snow_in_hr=0.75, rain_in_hr=0.0), "Moderate snow")
+        self.assertEqual(describe_condition(75, snow_in_hr=1.5, rain_in_hr=0.0), "Steady snow")
+        self.assertEqual(describe_condition(75, snow_in_hr=2.5, rain_in_hr=0.0), "Heavy snow")
+        self.assertEqual(describe_condition(75, snow_in_hr=3.5, rain_in_hr=0.0), "Extreme snow")
+        self.assertEqual(describe_condition(65, snow_in_hr=0.0, rain_in_hr=0.12), "Moderate rain")
+        self.assertEqual(describe_condition(61, snow_in_hr=0.0, rain_in_hr=0.02), "Light rain")
+        self.assertEqual(describe_condition(75, snow_in_hr=0.0, rain_in_hr=0.0), "Snow flurries")
+
+    def test_reverse_geocode_endpoint_and_validation(self):
+        bad = self.client.get("/api/reverse-geocode/?lat=abc&lon=-87.6")
+        self.assertEqual(bad.status_code, 400)
+        oob = self.client.get("/api/reverse-geocode/?lat=95&lon=-87.6")
+        self.assertEqual(oob.status_code, 400)
+
+        with patch(
+            "router.services.geocoding.get_session",
+            side_effect=lambda: _FailingSession(),
+        ):
+            resp = self.client.get("/api/reverse-geocode/?lat=41.8781&lon=-87.6298")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("display_name", data)
+        self.assertAlmostEqual(data["lat"], 41.8781, places=4)
+        self.assertAlmostEqual(data["lon"], -87.6298, places=4)
+

@@ -6,18 +6,21 @@ import {
   Button,
   Chip,
   CircularProgress,
+  IconButton,
   InputAdornment,
   Paper,
   Stack,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
+import MyLocationIcon from "@mui/icons-material/MyLocation";
 import NavigationIcon from "@mui/icons-material/Navigation";
 import ScaleOutlinedIcon from "@mui/icons-material/ScaleOutlined";
-import { searchPlaces } from "../api/routingApi";
+import { reverseGeocode, searchPlaces } from "../api/routingApi";
 import { getLocalTimeZoneLabel } from "./riskColors";
 
 const PRESETS = [
@@ -46,7 +49,16 @@ function defaultDepartureInput(initialIso) {
   return toDatetimeLocalValue(now);
 }
 
-function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSelectPlace }) {
+function PlaceAutocomplete({
+  id,
+  label,
+  value,
+  placeholder,
+  onInputChange,
+  onSelectPlace,
+  helperText,
+  extraEndAdornment,
+}) {
   const [options, setOptions] = useState([]);
   const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
@@ -65,7 +77,6 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
       try {
         const results = await searchPlaces(value);
         if (reqId !== reqIdRef.current) return;
-        // Deduplicate client-side as well.
         const seen = new Set();
         const unique = results.filter((item) => {
           const key = `${(item.display_name || "").trim().toLowerCase()}`;
@@ -108,6 +119,7 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
           id={id}
           label={label}
           placeholder={placeholder}
+          helperText={helperText}
           required
           InputProps={{
             ...params.InputProps,
@@ -119,6 +131,7 @@ function PlaceAutocomplete({ id, label, value, placeholder, onInputChange, onSel
             endAdornment: (
               <>
                 {searching ? <CircularProgress color="inherit" size={16} /> : null}
+                {extraEndAdornment}
                 {params.InputProps.endAdornment}
               </>
             ),
@@ -141,6 +154,9 @@ export default function RouteForm({
   const [origin, setOrigin] = useState(initialValues?.origin || "Chicago, IL");
   const [destination, setDestination] = useState(initialValues?.destination || "Denver, CO");
   const [originCoords, setOriginCoords] = useState(null);
+  const [originIsGps, setOriginIsGps] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState(null);
   const [destCoords, setDestCoords] = useState(null);
   const [departureTime, setDepartureTime] = useState(() =>
     defaultDepartureInput(initialValues?.departureTime)
@@ -159,8 +175,70 @@ export default function RouteForm({
     if (syncedValues.loadWeight !== undefined) setLoadWeight(syncedValues.loadWeight);
     if (syncedValues.intervalMiles !== undefined) setIntervalMiles(syncedValues.intervalMiles);
     setOriginCoords(null);
+    setOriginIsGps(false);
     setDestCoords(null);
   }, [syncedValues]);
+
+  // Live reactive warnings computed directly from form inputs (updates immediately on edit).
+  const liveWarnings = useMemo(() => {
+    const warnings = [];
+    const dep = new Date(departureTime);
+    if (!Number.isNaN(dep.getTime())) {
+      const diffHours = (dep.getTime() - Date.now()) / 3600000;
+      if (diffHours > 14 * 24) {
+        warnings.push(
+          "Departure is >14 days ahead. Open-Meteo's live forecast window extends ~14–16 days; checkpoints beyond that use the nearest available forecast hour."
+        );
+      } else if (diffHours > 48) {
+        warnings.push(
+          "Departure is >48 hours ahead — extended forecasts are less precise than the 0–48h window."
+        );
+      } else if (diffHours < -24) {
+        warnings.push(
+          "Departure is >24 hours in the past; checkpoints match the nearest available forecast hour."
+        );
+      }
+    }
+    if (String(loadWeight).trim() !== "" && Number(loadWeight) === 0) {
+      warnings.push(
+        "Load weight is 0 lb — wind load-override rules (>30,000 lb / >40,000 lb) are inactive."
+      );
+    }
+    return warnings;
+  }, [departureTime, loadWeight]);
+
+  const handleUseGps = () => {
+    onClearError?.();
+    setGpsError(null);
+    if (!navigator.geolocation) {
+      setGpsError("GPS geolocation is not supported by your browser.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const lat = position.coords.latitude;
+          const lon = position.coords.longitude;
+          const place = await reverseGeocode(lat, lon);
+          setOrigin(place.display_name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+          setOriginCoords([lat, lon]);
+          setOriginIsGps(true);
+        } finally {
+          setLocating(false);
+        }
+      },
+      (geoErr) => {
+        setLocating(false);
+        if (geoErr.code === geoErr.PERMISSION_DENIED) {
+          setGpsError("Location access was denied. Enable GPS permission or type an origin city.");
+        } else {
+          setGpsError("Unable to retrieve your current GPS location. Try again or type a city.");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -179,12 +257,38 @@ export default function RouteForm({
 
   const applyPreset = (preset) => {
     onClearError?.();
+    setGpsError(null);
     setOrigin(preset.origin);
     setDestination(preset.destination);
     setOriginCoords(null);
+    setOriginIsGps(false);
     setDestCoords(null);
     setLoadWeight(preset.load);
   };
+
+  const gpsButton = (
+    <Tooltip title="Use current GPS location">
+      <span>
+        <IconButton
+          id="use-gps-btn"
+          size="small"
+          onClick={handleUseGps}
+          disabled={locating}
+          aria-label="Use current GPS location for origin"
+          sx={{
+            color: originIsGps ? "success.main" : "primary.light",
+            mr: 0.25,
+          }}
+        >
+          {locating ? (
+            <CircularProgress size={16} color="inherit" />
+          ) : (
+            <MyLocationIcon fontSize="small" />
+          )}
+        </IconButton>
+      </span>
+    </Tooltip>
+  );
 
   return (
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }} component="section" aria-label="Trip inputs">
@@ -202,15 +306,27 @@ export default function RouteForm({
             label="Origin"
             value={origin}
             placeholder="e.g. Chicago, IL or Paris, France"
+            helperText={
+              gpsError
+                ? gpsError
+                : originIsGps && originCoords
+                  ? `GPS exact (${originCoords[0].toFixed(4)}, ${originCoords[1].toFixed(4)})`
+                  : undefined
+            }
+            extraEndAdornment={gpsButton}
             onInputChange={(val) => {
               onClearError?.();
+              setGpsError(null);
               setOrigin(val);
               setOriginCoords(null);
+              setOriginIsGps(false);
             }}
             onSelectPlace={(item) => {
               onClearError?.();
+              setGpsError(null);
               setOrigin(item.display_name);
               setOriginCoords([item.lat, item.lon]);
+              setOriginIsGps(false);
             }}
           />
 
@@ -330,6 +446,16 @@ export default function RouteForm({
             <strong>Load wind rules:</strong> ≥55 mph = No Travel (any load) · 45–54 mph + &gt;30,000
             lb = No Travel · 35–44 mph + &gt;40,000 lb = Severe.
           </Typography>
+
+          {liveWarnings.length > 0 && (
+            <Alert severity="warning" sx={{ py: 0.5, fontSize: 12 }}>
+              {liveWarnings.map((w, i) => (
+                <Typography key={i} variant="caption" sx={{ display: "block", lineHeight: 1.4 }}>
+                  {w}
+                </Typography>
+              ))}
+            </Alert>
+          )}
 
           {error && (
             <Alert severity="error" sx={{ py: 0.5, fontSize: 12.5 }}>

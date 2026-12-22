@@ -117,6 +117,10 @@ export default function App() {
       }
     } catch (err) {
       if (reqId !== activeReqIdRef.current) return;
+      // Clear stale query params so a failed search never leaves the old corridor in the URL.
+      if (pushHistory) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
       const msg = err.message || "Failed to plan routes.";
       setError(msg);
       setAnnouncement(`Error: ${msg}`);
@@ -191,7 +195,17 @@ export default function App() {
 
   const isSimulatedWeather = result?.meta?.weather_source && result.meta.weather_source !== "open-meteo";
   const nonSimulatedWarnings = useMemo(
-    () => (result?.warnings || []).filter((w) => !w.toUpperCase().includes("SIMULATED")),
+    () =>
+      (result?.warnings || []).filter((w) => {
+        const lower = w.toLowerCase();
+        return (
+          !lower.includes("simulated") &&
+          !lower.includes("more than 48 hours") &&
+          !lower.includes("more than 14 days") &&
+          !lower.includes("more than 24 hours in the past") &&
+          !lower.includes("load weight is 0 lb")
+        );
+      }),
     [result]
   );
 

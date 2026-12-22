@@ -111,6 +111,22 @@ const LAYER_LEGENDS = {
   },
 };
 
+function getFitBoundsOptions() {
+  const isDesktop = typeof window !== "undefined" && window.innerWidth >= 900;
+  if (isDesktop) {
+    return {
+      paddingTopLeft: [64, 72],
+      paddingBottomRight: [215, 152],
+      maxZoom: 11,
+    };
+  }
+  return {
+    paddingTopLeft: [40, 60],
+    paddingBottomRight: [40, 178],
+    maxZoom: 11,
+  };
+}
+
 export default function MapView({
   result,
   selectedRouteId,
@@ -129,6 +145,7 @@ export default function MapView({
   const mapRef = useRef(null);
   const vectorGroupRef = useRef(null);
   const truckMarkerRef = useRef(null);
+  const checkpointMarkersRef = useRef(new Map());
   const corridorBoundsRef = useRef(null);
   const [mapReady, setMapReady] = useState(null);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -169,6 +186,7 @@ export default function MapView({
       mapRef.current = null;
       vectorGroupRef.current = null;
       truckMarkerRef.current = null;
+      checkpointMarkersRef.current.clear();
       setMapReady(null);
     };
   }, []);
@@ -183,7 +201,7 @@ export default function MapView({
     corridorBoundsRef.current = bounds;
     const fit = () => {
       map.invalidateSize({ animate: false });
-      map.fitBounds(bounds, { padding: [48, 60], maxZoom: 11 });
+      map.fitBounds(bounds, getFitBoundsOptions());
     };
     const rafId = requestAnimationFrame(fit);
     const timerId = setTimeout(fit, 140);
@@ -199,6 +217,7 @@ export default function MapView({
     if (!map || !group) return;
 
     group.clearLayers();
+    checkpointMarkersRef.current.clear();
     if (!result?.routes?.length) return;
 
     const sortedForDraw = [...result.routes].sort((a, b) =>
@@ -288,6 +307,7 @@ export default function MapView({
         `,
           { maxWidth: 280, autoPan: true, closeButton: true }
         );
+        checkpointMarkersRef.current.set(`${route.id}:${cp.index}`, marker);
       });
     });
 
@@ -368,15 +388,25 @@ export default function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focusedCheckpoint) return;
+    map.closePopup();
     map.flyTo([focusedCheckpoint.lat, focusedCheckpoint.lon], Math.max(map.getZoom(), 8), {
-      duration: 0.5,
+      duration: 0.45,
     });
-  }, [focusedCheckpoint]);
+    if (selectedRoute) {
+      const marker = checkpointMarkersRef.current.get(
+        `${selectedRoute.id}:${focusedCheckpoint.index}`
+      );
+      if (marker) {
+        marker.openPopup();
+      }
+    }
+  }, [focusedCheckpoint, selectedRoute]);
 
   const handleFitCorridor = () => {
     const map = mapRef.current;
     if (map && corridorBoundsRef.current?.isValid()) {
-      map.fitBounds(corridorBoundsRef.current, { padding: [55, 90] });
+      map.invalidateSize({ animate: false });
+      map.fitBounds(corridorBoundsRef.current, getFitBoundsOptions());
     }
   };
 
@@ -598,6 +628,9 @@ export default function MapView({
           onChangeHour={onChangeHour}
           activeLayer={activeLayer}
           onChangeLayer={onChangeLayer}
+          selectedRouteDurationHours={
+            selectedRoute ? Math.round(selectedRoute.duration_seconds / 3600) : null
+          }
         />
       )}
     </Box>

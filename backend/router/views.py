@@ -10,7 +10,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from .serializers import RoutePlanRequestSerializer
-from .services.geocoding import geocode_single, search_places
+from .services.geocoding import geocode_single, reverse_geocode, search_places
 from .services.geometry import build_corridor_grid, haversine_miles, sample_route_checkpoints
 from .services.risk import rank_and_recommend_routes, summarize_route_risk
 from .services.routing import (
@@ -33,6 +33,26 @@ def geocode_view(request: Request) -> Response:
         return Response({"results": []})
     results = search_places(query, limit=6)
     return Response({"results": results})
+
+
+@api_view(["GET"])
+def reverse_geocode_view(request: Request) -> Response:
+    raw_lat = request.query_params.get("lat")
+    raw_lon = request.query_params.get("lon")
+    try:
+        lat = float(raw_lat) if raw_lat is not None else float("nan")
+        lon = float(raw_lon) if raw_lon is not None else float("nan")
+    except ValueError:
+        return Response(
+            {"error": "Invalid coordinates. Provide numeric 'lat' and 'lon'."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return Response(
+            {"error": "Coordinates out of range. lat must be -90..90 and lon -180..180."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(reverse_geocode(lat, lon))
 
 
 @api_view(["POST"])

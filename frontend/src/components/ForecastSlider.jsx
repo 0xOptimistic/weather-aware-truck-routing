@@ -28,6 +28,7 @@ export default function ForecastSlider({
   onChangeHour,
   activeLayer,
   onChangeLayer,
+  selectedRouteDurationHours,
 }) {
   const currentTime = times?.[hourIndex];
 
@@ -58,7 +59,7 @@ export default function ForecastSlider({
         gap={1.25}
         mb={0.75}
       >
-        <Stack direction="row" alignItems="center" spacing={1.25}>
+        <Stack direction="row" alignItems="center" spacing={1.25} flexWrap="wrap" useFlexGap>
           <IconButton
             id="forecast-play-btn"
             onClick={onTogglePlay}
@@ -86,6 +87,20 @@ export default function ForecastSlider({
           <Typography variant="body2" fontWeight={700}>
             {formatEta(currentTime)}
           </Typography>
+          {typeof selectedRouteDurationHours === "number" && (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={`Dest ETA ~+${selectedRouteDurationHours}h`}
+              sx={{
+                height: 22,
+                fontSize: 11,
+                fontWeight: 600,
+                borderColor: "divider",
+                color: "text.secondary",
+              }}
+            />
+          )}
         </Stack>
 
         <ToggleButtonGroup

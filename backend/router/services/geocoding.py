@@ -13,6 +13,7 @@ from .http import get_session, make_cache_key
 logger = logging.getLogger(__name__)
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 USER_AGENT = (
     "SpotterWeatherTruckRouting/1.0 "
     "(https://github.com/0xOptimistic/weather-aware-truck-routing)"
@@ -146,3 +147,58 @@ def geocode_single(query: str) -> dict[str, Any]:
             "Try a city and country/state, e.g. 'Chicago, IL' or 'Paris, France'."
         )
     return results[0]
+
+
+def reverse_geocode(lat: float, lon: float) -> dict[str, Any]:
+    """Convert GPS coordinates into a concise, human-readable place label."""
+    cache_key = make_cache_key("revgeo", f"{round(lat, 3)},{round(lon, 3)}")
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    display_name = f"{lat:.4f}, {lon:.4f}"
+    source = "gps"
+
+    try:
+        resp = get_session().get(
+            NOMINATIM_REVERSE_URL,
+            params={
+                "format": "jsonv2",
+                "lat": lat,
+                "lon": lon,
+                "zoom": 14,
+            },
+            headers={"User-Agent": USER_AGENT},
+            timeout=(2.0, 3.5),
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        addr = data.get("address") or {}
+        locality = (
+            addr.get("city")
+            or addr.get("town")
+            or addr.get("village")
+            or addr.get("municipality")
+            or addr.get("county")
+        )
+        region = addr.get("state") or addr.get("region")
+        country = addr.get("country")
+        parts = [p for p in (locality, region, country) if p]
+        if parts:
+            display_name = ", ".join(parts)
+            source = "nominatim"
+        elif data.get("display_name"):
+            display_name = str(data["display_name"])
+            source = "nominatim"
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        logger.warning("Nominatim reverse lookup failed for (%.4f, %.4f): %s", lat, lon, exc)
+
+    result = {
+        "display_name": display_name,
+        "lat": round(lat, 6),
+        "lon": round(lon, 6),
+        "source": source,
+    }
+    cache.set(cache_key, result, timeout=3600 if source == "nominatim" else 120)
+    return result
+
