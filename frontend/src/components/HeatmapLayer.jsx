@@ -18,55 +18,58 @@ function mercatorYToLat(y) {
 
 function colorForIntensity(t, layer) {
   const clamped = Math.max(0, Math.min(1, t));
-  if (clamped < 0.04) return [0, 0, 0, 0];
 
   if (layer === "wind") {
+    if (clamped < 0.02) return [0, 0, 0, 0];
     // teal -> amber -> red -> purple
     if (clamped < 0.45) {
       const k = clamped / 0.45;
-      return [20 + 225 * k, 184 - 26 * k, 166 - 155 * k, 46 + 80 * k];
+      return [20 + 225 * k, 184 - 26 * k, 166 - 155 * k, 58 + 76 * k];
     }
     if (clamped < 0.78) {
       const k = (clamped - 0.45) / 0.33;
-      return [245 - 25 * k, 158 - 120 * k, 11 + 27 * k, 126 + 48 * k];
+      return [245 - 25 * k, 158 - 120 * k, 11 + 27 * k, 134 + 44 * k];
     }
     const k = (clamped - 0.78) / 0.22;
-    return [220 - 113 * k, 38 - 5 * k, 38 + 130 * k, 174 + 34 * k];
+    return [220 - 113 * k, 38 - 5 * k, 38 + 130 * k, 178 + 32 * k];
   }
 
   if (layer === "rain") {
+    if (clamped < 0.008) return [0, 0, 0, 0];
     return [
       56 - 25 * clamped,
       189 - 140 * clamped,
       248 - 70 * clamped,
-      54 + 150 * clamped,
+      62 + 146 * clamped,
     ];
   }
 
   if (layer === "snow") {
+    if (clamped < 0.008) return [0, 0, 0, 0];
     return [
       186 - 65 * clamped,
       230 - 165 * clamped,
       253 - 20 * clamped,
-      58 + 152 * clamped,
+      64 + 146 * clamped,
     ];
   }
 
-  // Combined risk: green -> amber -> orange -> red -> purple
+  // Combined risk: always show soft emerald tint for Low risk along the corridor,
+  // ramping smoothly to amber -> orange -> red -> purple for higher risk levels.
   if (clamped < 0.25) {
     const k = clamped / 0.25;
-    return [34 + 183 * k, 197 - 78 * k, 94 - 88 * k, 46 + 48 * k];
+    return [34 + 183 * k, 197 - 78 * k, 94 - 88 * k, 54 + 52 * k];
   }
   if (clamped < 0.5) {
     const k = (clamped - 0.25) / 0.25;
-    return [217 + 17 * k, 119 - 31 * k, 6 + 6 * k, 94 + 42 * k];
+    return [217 + 17 * k, 119 - 31 * k, 6 + 6 * k, 106 + 38 * k];
   }
   if (clamped < 0.75) {
     const k = (clamped - 0.5) / 0.25;
-    return [234 - 14 * k, 88 - 50 * k, 12 + 26 * k, 136 + 38 * k];
+    return [234 - 14 * k, 88 - 50 * k, 12 + 26 * k, 144 + 34 * k];
   }
   const k = (clamped - 0.75) / 0.25;
-  return [220 - 113 * k, 38 - 5 * k, 38 + 130 * k, 174 + 30 * k];
+  return [220 - 113 * k, 38 - 5 * k, 38 + 130 * k, 178 + 30 * k];
 }
 
 function extractValue(tuple, layer) {
@@ -75,7 +78,14 @@ function extractValue(tuple, layer) {
   if (layer === "wind") return Math.min(1, wind / 60);
   if (layer === "rain") return Math.min(1, rain / 1.0);
   if (layer === "snow") return Math.min(1, snow / 3.0);
-  return Math.min(1, riskScore / 4.0);
+
+  // For Combined Risk, blend discrete risk score with sub-threshold weather intensity
+  // so calm/Low-risk corridors remain visibly shaded green rather than disappearing.
+  if (riskScore >= 1) {
+    return Math.min(1, riskScore / 4.0);
+  }
+  const subRatio = Math.max(wind / 25, rain / 0.1, snow / 0.5);
+  return Math.min(0.22, 0.05 + subRatio * 0.17);
 }
 
 /**
@@ -343,7 +353,7 @@ export default function HeatmapLayer({
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.drawImage(frameCanvas, 0, 0);
     canvas._resetHeatmapPosition?.();
-  }, [heatmap, routes, hourIndex, activeLayer, visible]);
+  }, [map, heatmap, routes, hourIndex, activeLayer, visible]);
 
   return null;
 }
