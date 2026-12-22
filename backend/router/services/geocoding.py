@@ -1,0 +1,119 @@
+"""Geocoding service using Nominatim (OpenStreetMap) with caching and US city fallback."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import requests
+from django.core.cache import cache
+
+logger = logging.getLogger(__name__)
+
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+USER_AGENT = "SpotterWeatherTruckRouting/1.0 (https://github.com/0xOptimistic/weather-aware-truck-routing)"
+
+# Reliable built-in index of major US freight hubs for instant autocomplete & offline resilience.
+FALLBACK_CITIES: list[dict[str, Any]] = [
+    {"name": "Chicago, IL", "lat": 41.8781, "lon": -87.6298},
+    {"name": "Denver, CO", "lat": 39.7392, "lon": -104.9903},
+    {"name": "Dallas, TX", "lat": 32.7767, "lon": -96.7970},
+    {"name": "Houston, TX", "lat": 29.7604, "lon": -95.3698},
+    {"name": "Atlanta, GA", "lat": 33.7490, "lon": -84.3880},
+    {"name": "Los Angeles, CA", "lat": 34.0522, "lon": -118.2437},
+    {"name": "New York, NY", "lat": 40.7128, "lon": -74.0060},
+    {"name": "Seattle, WA", "lat": 47.6062, "lon": -122.3321},
+    {"name": "Kansas City, MO", "lat": 39.0997, "lon": -94.5786},
+    {"name": "Memphis, TN", "lat": 35.1495, "lon": -90.0490},
+    {"name": "Indianapolis, IN", "lat": 39.7684, "lon": -86.1581},
+    {"name": "Columbus, OH", "lat": 39.9612, "lon": -82.9988},
+    {"name": "Nashville, TN", "lat": 36.1627, "lon": -86.7816},
+    {"name": "Phoenix, AZ", "lat": 33.4484, "lon": -112.0740},
+    {"name": "Salt Lake City, UT", "lat": 40.7608, "lon": -111.8910},
+    {"name": "Minneapolis, MN", "lat": 44.9778, "lon": -93.2650},
+    {"name": "Omaha, NE", "lat": 41.2565, "lon": -95.9345},
+    {"name": "St. Louis, MO", "lat": 38.6270, "lon": -90.1994},
+    {"name": "Detroit, MI", "lat": 42.3314, "lon": -83.0458},
+    {"name": "Charlotte, NC", "lat": 35.2271, "lon": -80.8431},
+    {"name": "Miami, FL", "lat": 25.7617, "lon": -80.1918},
+    {"name": "Portland, OR", "lat": 45.5152, "lon": -122.6784},
+    {"name": "Las Vegas, NV", "lat": 36.1699, "lon": -115.1398},
+    {"name": "Oklahoma City, OK", "lat": 35.4676, "lon": -97.5164},
+    {"name": "Louisville, KY", "lat": 38.2527, "lon": -85.7585},
+    {"name": "Pittsburgh, PA", "lat": 40.4406, "lon": -79.9959},
+    {"name": "Cheyenne, WY", "lat": 41.1400, "lon": -104.8202},
+    {"name": "Des Moines, IA", "lat": 41.5868, "lon": -93.6250},
+    {"name": "Albuquerque, NM", "lat": 35.0844, "lon": -106.6504},
+    {"name": "El Paso, TX", "lat": 31.7619, "lon": -106.4850},
+]
+
+
+def _search_fallback(query: str, limit: int = 5) -> list[dict[str, Any]]:
+    q = query.strip().lower()
+    matches = [c for c in FALLBACK_CITIES if q in c["name"].lower()]
+    if not matches:
+        first_token = q.split(",")[0].strip()
+        matches = [c for c in FALLBACK_CITIES if first_token and first_token in c["name"].lower()]
+    return [
+        {
+            "display_name": c["name"],
+            "lat": c["lat"],
+            "lon": c["lon"],
+            "source": "built-in",
+        }
+        for c in matches[:limit]
+    ]
+
+
+def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
+    cleaned = query.strip()
+    if len(cleaned) < 2:
+        return []
+
+    cache_key = f"geocode:{cleaned.lower()}:{limit}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        resp = requests.get(
+            NOMINATIM_URL,
+            params={
+                "q": cleaned,
+                "format": "jsonv2",
+                "limit": limit,
+                "countrycodes": "us,ca,mx",
+            },
+            headers={"User-Agent": USER_AGENT},
+            timeout=6,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        results = [
+            {
+                "display_name": item["display_name"],
+                "lat": float(item["lat"]),
+                "lon": float(item["lon"]),
+                "source": "nominatim",
+            }
+            for item in data
+            if "lat" in item and "lon" in item
+        ]
+        if results:
+            cache.set(cache_key, results, timeout=3600)
+            return results
+    except Exception as exc:
+        logger.warning("Nominatim lookup failed for '%s': %s", cleaned, exc)
+
+    fallback = _search_fallback(cleaned, limit=limit)
+    if fallback:
+        cache.set(cache_key, fallback, timeout=300)
+    return fallback
+
+
+def geocode_single(query: str) -> dict[str, Any]:
+    """Resolve a free-text place query into a single {display_name, lat, lon} dict."""
+    results = search_places(query, limit=1)
+    if not results:
+        raise ValueError(f"Could not find location: '{query}'. Try a city and state, e.g. 'Chicago, IL'.")
+    return results[0]

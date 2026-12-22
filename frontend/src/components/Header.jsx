@@ -1,0 +1,35 @@
+import { CloudLightning, Radio } from "lucide-react";
+
+export default function Header({ meta }) {
+  const weatherSource = meta?.weather_source;
+  const routingSource = meta?.routing_source;
+
+  return (
+    <header className="app-header">
+      <div className="brand-group">
+        <div className="brand-dots" aria-hidden="true">
+          <span className="dot-lg" />
+          <span className="dot-sm" />
+          <span className="dot-sm" />
+        </div>
+        <h1 className="brand-title">spotter</h1>
+        <span className="brand-subtitle">Weather-Aware Truck Routing</span>
+      </div>
+
+      <div className="header-meta">
+        {routingSource && (
+          <span className={`meta-pill ${routingSource !== "osrm" ? "warn" : ""}`}>
+            <Radio size={12} />
+            Routing: {routingSource === "osrm" ? "OSRM Live" : "Simulated Fallback"}
+          </span>
+        )}
+        {weatherSource && (
+          <span className={`meta-pill ${weatherSource !== "open-meteo" ? "warn" : ""}`}>
+            <CloudLightning size={12} />
+            Weather: {weatherSource === "open-meteo" ? "Open-Meteo Live" : "Simulated Fallback"}
+          </span>
+        )}
+      </div>
+    </header>
+  );
+}
