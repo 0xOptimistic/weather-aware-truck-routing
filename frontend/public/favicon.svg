@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Spotter RouteGuard icon">
+  <rect width="64" height="64" rx="14" fill="#07333d"/>
+  <path d="M16 44 C22 22, 42 42, 48 20" fill="none" stroke="#9ad1d4" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="16" cy="44" r="6" fill="#ffffff"/>
+  <circle cx="16" cy="44" r="3" fill="#07333d"/>
+  <circle cx="48" cy="20" r="6" fill="#e04f5f"/>
+  <circle cx="48" cy="20" r="2.5" fill="#ffffff"/>
+  <circle cx="32" cy="32" r="3.5" fill="#f59e0b"/>
+</svg>

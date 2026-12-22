@@ -6,16 +6,94 @@
     <title>Spotter RouteGuard — Weather-Aware Truck Routing</title>
     <meta
       name="description"
-      content="Weather-aware freight routing planner comparing 3 driving routes by weather risk, truck load weight rules, and travel time with a 0-48 hour corridor heatmap."
+      content="Weather-aware freight routing planner comparing 3 truck routes using ETA-matched wind, rain, and snow forecasts, load-weight wind rules, travel time, and a 0–48 hour corridor heatmap."
     />
+    <meta
+      name="keywords"
+      content="truck routing, weather-aware routing, freight safety, wind load rules, corridor heatmap, logistics planner, DOT route risk, commercial trucking"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#07333d" />
+    <meta name="author" content="Spotter RouteGuard" />
+    <link rel="canonical" href="/" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Spotter RouteGuard" />
+    <meta property="og:title" content="Spotter RouteGuard — Weather-Aware Truck Routing" />
+    <meta
+      property="og:description"
+      content="Compare 3 freight corridors by weather risk at each checkpoint ETA, truck load-weight wind rules, and travel time with a live 0–48 hour corridor heatmap."
+    />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Spotter RouteGuard map interface showing three weather-scored truck routes and risk tiers"
+    />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Spotter RouteGuard — Weather-Aware Truck Routing" />
+    <meta
+      name="twitter:description"
+      content="Compare 3 truck routes using ETA-matched weather forecasts, load-weight wind rules, and a smooth 0–48h corridor heatmap."
+    />
+    <meta name="twitter:image" content="/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Spotter RouteGuard map interface showing three weather-scored truck routes and risk tiers"
+    />
+
+    <!-- Icons & PWA Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Performance Preconnects -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Structured Data (Schema.org) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Spotter RouteGuard",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web",
+        "description": "Weather-aware truck routing web application comparing 3 freight route options by ETA-matched wind, rain, and snow forecasts, load-weight wind rules, and travel time with a 0-48 hour corridor heatmap.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Generates 3 distinct driving routes via OSRM",
+          "Samples weather every 10, 25, or 50 miles at estimated arrival time",
+          "Applies commercial truck load-weight wind safety rules",
+          "Ranks routes by No Travel, Severe, High miles, average risk, and drive time",
+          "Interactive 0-48 hour Web Mercator corridor weather heatmap"
+        ]
+      }
+    </script>
   </head>
   <body>
+    <noscript>
+      <div style="font-family: system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 24px; color: #10242b;">
+        <h1>Spotter RouteGuard — Weather-Aware Truck Routing</h1>
+        <p>
+          This application requires JavaScript to render the interactive corridor map, compare
+          three OSRM freight routes against Open-Meteo hourly forecasts at each checkpoint ETA, and
+          scrub the 0–48 hour weather risk heatmap. Please enable JavaScript and reload the page.
+        </p>
+      </div>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

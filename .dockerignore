@@ -1,0 +1,12 @@
+.git
+.github
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+frontend/dist
+backend/db.sqlite3
+backend/staticfiles
+.env
+*.log
+.DS_Store

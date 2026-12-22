@@ -8,10 +8,15 @@ from typing import Any
 import requests
 from django.core.cache import cache
 
+from .http import get_session, make_cache_key
+
 logger = logging.getLogger(__name__)
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = "SpotterWeatherTruckRouting/1.0 (https://github.com/0xOptimistic/weather-aware-truck-routing)"
+USER_AGENT = (
+    "SpotterWeatherTruckRouting/1.0 "
+    "(https://github.com/0xOptimistic/weather-aware-truck-routing)"
+)
 
 # Reliable built-in index of major US freight hubs for instant autocomplete & offline resilience.
 FALLBACK_CITIES: list[dict[str, Any]] = [
@@ -70,13 +75,13 @@ def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
     if len(cleaned) < 2:
         return []
 
-    cache_key = f"geocode:{cleaned.lower()}:{limit}"
+    cache_key = make_cache_key("geocode", f"{cleaned.lower()}:{limit}")
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
 
     try:
-        resp = requests.get(
+        resp = get_session().get(
             NOMINATIM_URL,
             params={
                 "q": cleaned,
@@ -102,7 +107,7 @@ def search_places(query: str, limit: int = 5) -> list[dict[str, Any]]:
         if results:
             cache.set(cache_key, results, timeout=3600)
             return results
-    except Exception as exc:
+    except (requests.RequestException, ValueError, KeyError) as exc:
         logger.warning("Nominatim lookup failed for '%s': %s", cleaned, exc)
 
     fallback = _search_fallback(cleaned, limit=limit)
@@ -115,5 +120,7 @@ def geocode_single(query: str) -> dict[str, Any]:
     """Resolve a free-text place query into a single {display_name, lat, lon} dict."""
     results = search_places(query, limit=1)
     if not results:
-        raise ValueError(f"Could not find location: '{query}'. Try a city and state, e.g. 'Chicago, IL'.")
+        raise ValueError(
+            f"Could not find location: '{query}'. Try a city and state, e.g. 'Chicago, IL'."
+        )
     return results[0]

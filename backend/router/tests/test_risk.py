@@ -50,25 +50,35 @@ class RiskRulesTests(SimpleTestCase):
         self.assertIsNotNone(res.load_rule_applied)
 
     def test_load_rule_45_to_54_mph_over_30000_lb(self):
-        light = evaluate_checkpoint_risk(wind_mph=48, rain_in_hr=0, snow_in_hr=0, load_weight_lb=30_000)
+        light = evaluate_checkpoint_risk(
+            wind_mph=48, rain_in_hr=0, snow_in_hr=0, load_weight_lb=30_000
+        )
         self.assertEqual(light.overall_risk, RiskLevel.SEVERE)
         self.assertIsNone(light.load_rule_applied)
 
-        heavy = evaluate_checkpoint_risk(wind_mph=48, rain_in_hr=0, snow_in_hr=0, load_weight_lb=30_001)
+        heavy = evaluate_checkpoint_risk(
+            wind_mph=48, rain_in_hr=0, snow_in_hr=0, load_weight_lb=30_001
+        )
         self.assertEqual(heavy.overall_risk, RiskLevel.NO_TRAVEL)
         self.assertIsNotNone(heavy.load_rule_applied)
 
     def test_load_rule_35_to_44_mph_over_40000_lb(self):
-        medium = evaluate_checkpoint_risk(wind_mph=38, rain_in_hr=0, snow_in_hr=0, load_weight_lb=40_000)
+        medium = evaluate_checkpoint_risk(
+            wind_mph=38, rain_in_hr=0, snow_in_hr=0, load_weight_lb=40_000
+        )
         self.assertEqual(medium.overall_risk, RiskLevel.HIGH)
         self.assertIsNone(medium.load_rule_applied)
 
-        heavy = evaluate_checkpoint_risk(wind_mph=38, rain_in_hr=0, snow_in_hr=0, load_weight_lb=40_001)
+        heavy = evaluate_checkpoint_risk(
+            wind_mph=38, rain_in_hr=0, snow_in_hr=0, load_weight_lb=40_001
+        )
         self.assertEqual(heavy.overall_risk, RiskLevel.SEVERE)
         self.assertIsNotNone(heavy.load_rule_applied)
 
     def test_overall_risk_takes_worst_condition(self):
-        res = evaluate_checkpoint_risk(wind_mph=10, rain_in_hr=0.0, snow_in_hr=2.5, load_weight_lb=20_000)
+        res = evaluate_checkpoint_risk(
+            wind_mph=10, rain_in_hr=0.0, snow_in_hr=2.5, load_weight_lb=20_000
+        )
         self.assertEqual(res.overall_risk, RiskLevel.SEVERE)
         self.assertEqual(res.wind_risk, RiskLevel.LOW)
         self.assertEqual(res.snow_risk, RiskLevel.SEVERE)
@@ -85,11 +95,10 @@ class RiskRulesTests(SimpleTestCase):
         self.assertEqual(summary["load_escalations"], 1)
         self.assertAlmostEqual(summary["average_risk_score"], 1.5)
 
-    def test_recommendation_priority_order(self):
+    def test_recommendation_priority_and_rank_labels(self):
         routes = [
             {
                 "id": "r1",
-                "label": "Route A",
                 "duration_seconds": 10000,
                 "risk_summary": {
                     "no_travel_miles": 0,
@@ -100,7 +109,6 @@ class RiskRulesTests(SimpleTestCase):
             },
             {
                 "id": "r2",
-                "label": "Route B",
                 "duration_seconds": 14000,
                 "risk_summary": {
                     "no_travel_miles": 0,
@@ -111,7 +119,6 @@ class RiskRulesTests(SimpleTestCase):
             },
             {
                 "id": "r3",
-                "label": "Route C",
                 "duration_seconds": 9000,
                 "risk_summary": {
                     "no_travel_miles": 10,
@@ -123,5 +130,100 @@ class RiskRulesTests(SimpleTestCase):
         ]
         ranked = rank_and_recommend_routes(routes)
         self.assertEqual([r["id"] for r in ranked], ["r2", "r1", "r3"])
+        self.assertEqual([r["label"] for r in ranked], ["Route A", "Route B", "Route C"])
         self.assertTrue(ranked[0]["is_recommended"])
+        self.assertEqual(ranked[0]["recommendation_badge"], "Recommended")
         self.assertIn("Severe", ranked[0]["recommendation_reason"])
+        self.assertIn("Route B", ranked[0]["recommendation_reason"])
+
+    def test_tie_breaking_high_avg_and_time(self):
+        routes = [
+            {
+                "id": "slower",
+                "duration_seconds": 15000,
+                "risk_summary": {
+                    "no_travel_miles": 0,
+                    "severe_miles": 0,
+                    "high_miles": 10,
+                    "average_risk_score": 0.4,
+                },
+            },
+            {
+                "id": "faster",
+                "duration_seconds": 12000,
+                "risk_summary": {
+                    "no_travel_miles": 0,
+                    "severe_miles": 0,
+                    "high_miles": 10,
+                    "average_risk_score": 0.4,
+                },
+            },
+            {
+                "id": "more-high",
+                "duration_seconds": 9000,
+                "risk_summary": {
+                    "no_travel_miles": 0,
+                    "severe_miles": 0,
+                    "high_miles": 20,
+                    "average_risk_score": 0.2,
+                },
+            },
+        ]
+        ranked = rank_and_recommend_routes(routes)
+        self.assertEqual([r["id"] for r in ranked], ["faster", "slower", "more-high"])
+        self.assertIn("50 min faster than Route B", ranked[0]["recommendation_reason"])
+
+        # Average risk tie-breaker when severe and high miles match.
+        avg_routes = [
+            {
+                "id": "higher-avg",
+                "duration_seconds": 9000,
+                "risk_summary": {
+                    "no_travel_miles": 0,
+                    "severe_miles": 0,
+                    "high_miles": 0,
+                    "average_risk_score": 0.8,
+                },
+            },
+            {
+                "id": "lower-avg",
+                "duration_seconds": 11000,
+                "risk_summary": {
+                    "no_travel_miles": 0,
+                    "severe_miles": 0,
+                    "high_miles": 0,
+                    "average_risk_score": 0.3,
+                },
+            },
+        ]
+        avg_ranked = rank_and_recommend_routes(avg_routes)
+        self.assertEqual(avg_ranked[0]["id"], "lower-avg")
+        self.assertIn("average weather risk", avg_ranked[0]["recommendation_reason"])
+
+    def test_all_no_travel_badge_advises_delay(self):
+        routes = [
+            {
+                "id": "nt-heavy",
+                "duration_seconds": 9000,
+                "risk_summary": {
+                    "no_travel_miles": 80,
+                    "severe_miles": 0,
+                    "high_miles": 0,
+                    "average_risk_score": 2.0,
+                },
+            },
+            {
+                "id": "nt-light",
+                "duration_seconds": 10000,
+                "risk_summary": {
+                    "no_travel_miles": 20,
+                    "severe_miles": 0,
+                    "high_miles": 0,
+                    "average_risk_score": 1.2,
+                },
+            },
+        ]
+        ranked = rank_and_recommend_routes(routes)
+        self.assertEqual(ranked[0]["id"], "nt-light")
+        self.assertEqual(ranked[0]["recommendation_badge"], "Lowest Exposure · Delay Advised")
+        self.assertIn("delaying", ranked[0]["recommendation_reason"].lower())

@@ -202,8 +202,7 @@ def summarize_route_risk(
 
         bucket_miles[level] = bucket_miles.get(level, 0.0) + segment_miles
         weighted_risk_sum += score * segment_miles
-        if score > max_score:
-            max_score = score
+        max_score = max(max_score, score)
         if risk_info.get("load_rule_applied"):
             load_escalations += 1
 
@@ -243,21 +242,31 @@ def route_sort_key(route: dict[str, Any]) -> tuple[float, float, float, float, f
 
 
 def rank_and_recommend_routes(routes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Sort routes from best to worst and annotate with rank + recommendation reason."""
+    """Sort routes best-to-worst, assign Route A/B/C labels, and annotate rationale."""
     if not routes:
         return []
 
     ranked = sorted(routes, key=route_sort_key)
-    winner = ranked[0]
-    runner_up = ranked[1] if len(ranked) > 1 else None
 
+    # Assign labels in rank order first so comparison prose always references "Route B".
     for rank_idx, route in enumerate(ranked, start=1):
         route["rank"] = rank_idx
+        route["label"] = f"Route {chr(64 + rank_idx)}"
         route["is_recommended"] = rank_idx == 1
         if rank_idx == 1:
-            route["recommendation_reason"] = _build_reason(winner, runner_up)
+            has_no_travel = route["risk_summary"]["no_travel_miles"] > 0
+            route["recommendation_badge"] = (
+                "Lowest Exposure · Delay Advised" if has_no_travel else "Recommended"
+            )
         else:
-            route["recommendation_reason"] = None
+            route["recommendation_badge"] = None
+
+    winner = ranked[0]
+    runner_up = ranked[1] if len(ranked) > 1 else None
+    for rank_idx, route in enumerate(ranked, start=1):
+        route["recommendation_reason"] = (
+            _build_reason(winner, runner_up) if rank_idx == 1 else None
+        )
 
     return ranked
 
@@ -266,7 +275,7 @@ def _build_reason(winner: dict[str, Any], runner_up: dict[str, Any] | None) -> s
     ws = winner["risk_summary"]
     if ws["no_travel_miles"] > 0:
         return (
-            f"All options contain No Travel conditions. This route minimizes "
+            f"All options contain No Travel conditions. {winner['label']} minimizes "
             f"No Travel exposure ({ws['no_travel_miles']} mi). Consider delaying departure."
         )
     if runner_up is None:
@@ -276,7 +285,7 @@ def _build_reason(winner: dict[str, Any], runner_up: dict[str, Any] | None) -> s
     if ws["no_travel_miles"] < rs["no_travel_miles"]:
         return (
             f"Avoids {round(rs['no_travel_miles'] - ws['no_travel_miles'], 1)} mi of "
-            f"No Travel conditions compared to the next best option."
+            f"No Travel conditions compared to {runner_up['label']}."
         )
     if ws["severe_miles"] < rs["severe_miles"]:
         return (

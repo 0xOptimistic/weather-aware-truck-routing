@@ -5,6 +5,8 @@ export default function RouteCard({ route, colorIndex, selected, onSelect }) {
   const s = route.risk_summary;
   const totalMi = Math.max(route.distance_miles, 0.1);
   const swatch = ROUTE_COLORS[colorIndex % ROUTE_COLORS.length];
+  const isDelayAdvised = s.no_travel_miles > 0 && route.is_recommended;
+  const badgeLabel = route.recommendation_badge || (route.is_recommended ? "Recommended" : null);
 
   const segments = [
     { key: "Low", miles: s.low_miles },
@@ -20,18 +22,26 @@ export default function RouteCard({ route, colorIndex, selected, onSelect }) {
       onClick={onSelect}
       role="button"
       tabIndex={0}
+      aria-pressed={selected}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") onSelect();
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
       }}
     >
       <div className="route-card-top">
         <div className="route-card-title">
-          <span className="route-swatch" style={{ background: swatch }} />
+          <span className="route-swatch" style={{ background: swatch }} aria-hidden="true" />
           <span>{route.label}</span>
-          {route.is_recommended && <span className="rec-tag">Recommended</span>}
+          {badgeLabel && (
+            <span className={`rec-tag ${isDelayAdvised ? "delay" : ""}`}>{badgeLabel}</span>
+          )}
         </div>
         <RiskBadge level={s.max_risk_level} />
       </div>
+
+      {route.summary && <div className="route-corridor-sub">{route.summary}</div>}
 
       {route.recommendation_reason && (
         <p className="route-reason">{route.recommendation_reason}</p>
@@ -81,7 +91,9 @@ export default function RouteCard({ route, colorIndex, selected, onSelect }) {
           <span style={{ color: RISK_COLORS.High }}>{s.high_miles} mi High</span>
         )}
         {s.load_escalations > 0 && (
-          <span>{s.load_escalations} load-rule alert{s.load_escalations > 1 ? "s" : ""}</span>
+          <span>
+            {s.load_escalations} load-rule alert{s.load_escalations > 1 ? "s" : ""}
+          </span>
         )}
       </div>
     </article>

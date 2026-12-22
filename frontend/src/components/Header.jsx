@@ -1,6 +1,6 @@
-import { CloudLightning, Radio } from "lucide-react";
+import { CloudLightning, Info, Radio } from "lucide-react";
 
-export default function Header({ meta }) {
+export default function Header({ meta, onOpenRules }) {
   const weatherSource = meta?.weather_source;
   const routingSource = meta?.routing_source;
 
@@ -19,16 +19,30 @@ export default function Header({ meta }) {
       <div className="header-meta">
         {routingSource && (
           <span className={`meta-pill ${routingSource !== "osrm" ? "warn" : ""}`}>
-            <Radio size={12} />
+            <Radio size={12} aria-hidden="true" />
             Routing: {routingSource === "osrm" ? "OSRM Live" : "Simulated Fallback"}
           </span>
         )}
         {weatherSource && (
           <span className={`meta-pill ${weatherSource !== "open-meteo" ? "warn" : ""}`}>
-            <CloudLightning size={12} />
+            <CloudLightning size={12} aria-hidden="true" />
             Weather: {weatherSource === "open-meteo" ? "Open-Meteo Live" : "Simulated Fallback"}
           </span>
         )}
+        {typeof meta?.timing_ms === "number" && (
+          <span className="meta-pill hide-sm" title="End-to-end API response time">
+            {(meta.timing_ms / 1000).toFixed(2)}s
+          </span>
+        )}
+        <button
+          id="open-rules-btn"
+          type="button"
+          className="header-action-btn"
+          onClick={onOpenRules}
+        >
+          <Info size={13} aria-hidden="true" />
+          Risk Rules
+        </button>
       </div>
     </header>
   );

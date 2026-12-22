@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import requests
+from django.core.cache import cache
 
-from .geometry import haversine_miles, perpendicular_waypoint
+from .geometry import describe_corridor_direction, haversine_miles, perpendicular_waypoint
+from .http import get_session, make_cache_key
 
 logger = logging.getLogger(__name__)
 
 OSRM_BASE_URL = "https://router.project-osrm.org/route/v1/driving"
 METERS_PER_MILE = 1609.344
-
-ROUTE_LABELS = ["Route A", "Route B", "Route C"]
+ROUTE_CACHE_SECONDS = 1800
 
 
 def _request_osrm(
@@ -24,7 +26,7 @@ def _request_osrm(
 ) -> list[dict[str, Any]]:
     coord_str = ";".join(f"{lon:.5f},{lat:.5f}" for lat, lon in waypoints_latlon)
     url = f"{OSRM_BASE_URL}/{coord_str}"
-    resp = requests.get(
+    resp = get_session().get(
         url,
         params={
             "alternatives": alternatives,
@@ -41,16 +43,21 @@ def _request_osrm(
     return payload.get("routes", [])
 
 
-def _parse_osrm_route(raw: dict[str, Any], variant_name: str = "Primary") -> dict[str, Any]:
+def _parse_osrm_route(
+    raw: dict[str, Any],
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+) -> dict[str, Any]:
     # GeoJSON coordinates come back as [lon, lat]; convert to [lat, lon] for Leaflet.
     coords_latlon = [(float(lat), float(lon)) for lon, lat in raw["geometry"]["coordinates"]]
     distance_miles = float(raw["distance"]) / METERS_PER_MILE
     duration_seconds = float(raw["duration"])
+    midpoint = coords_latlon[len(coords_latlon) // 2] if coords_latlon else origin
     return {
         "coordinates": coords_latlon,
         "distance_miles": round(distance_miles, 1),
         "duration_seconds": round(duration_seconds),
-        "summary": variant_name,
+        "summary": describe_corridor_direction(origin, destination, midpoint),
         "source": "osrm",
     }
 
@@ -77,7 +84,6 @@ def _build_synthetic_route(
     origin: tuple[float, float],
     destination: tuple[float, float],
     offset_fraction: float,
-    variant_name: str,
 ) -> dict[str, Any]:
     """Generate a smooth curved fallback corridor if OSRM is unreachable."""
     lat1, lon1 = origin
@@ -88,7 +94,6 @@ def _build_synthetic_route(
     coords: list[tuple[float, float]] = []
     for i in range(steps + 1):
         t = i / steps
-        # Quadratic Bezier curve through the perpendicular waypoint.
         lat = (1 - t) ** 2 * lat1 + 2 * (1 - t) * t * mid_lat + t**2 * lat2
         lon = (1 - t) ** 2 * lon1 + 2 * (1 - t) * t * mid_lon + t**2 * lon2
         coords.append((round(lat, 5), round(lon, 5)))
@@ -100,13 +105,30 @@ def _build_synthetic_route(
     # Approximate road curvature multiplier and freight truck average speed (58 mph).
     road_dist = raw_dist * 1.12
     duration_sec = (road_dist / 58.0) * 3600.0
+    midpoint = coords[len(coords) // 2]
+    direction = describe_corridor_direction(origin, destination, midpoint)
     return {
         "coordinates": coords,
         "distance_miles": round(road_dist, 1),
         "duration_seconds": round(duration_sec),
-        "summary": variant_name,
+        "summary": f"{direction} (estimated)",
         "source": "simulated",
     }
+
+
+def _fetch_waypoint_route(
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+    offset: float,
+) -> dict[str, Any] | None:
+    wp = perpendicular_waypoint(origin[0], origin[1], destination[0], destination[1], offset)
+    try:
+        alt_raw = _request_osrm([origin, wp, destination], alternatives=1)
+        if alt_raw:
+            return _parse_osrm_route(alt_raw[0], origin, destination)
+    except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:
+        logger.warning("Waypoint OSRM request (offset %.2f) failed: %s", offset, exc)
+    return None
 
 
 def fetch_three_routes(
@@ -114,61 +136,56 @@ def fetch_three_routes(
     destination: tuple[float, float],
 ) -> list[dict[str, Any]]:
     """Return 3 distinct route options between origin and destination (lat, lon)."""
-    routes: list[dict[str, Any]] = []
+    cache_key = make_cache_key(
+        "osrm",
+        f"{round(origin[0], 3)},{round(origin[1], 3)}"
+        f"->{round(destination[0], 3)},{round(destination[1], 3)}",
+    )
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return [
+            {**route, "coordinates": [list(pt) for pt in route["coordinates"]]}
+            for route in cached
+        ]
 
+    routes: list[dict[str, Any]] = []
     try:
         primary_raw = _request_osrm([origin, destination], alternatives=3)
         for idx, raw in enumerate(primary_raw):
-            parsed = _parse_osrm_route(
-                raw, variant_name="Direct corridor" if idx == 0 else f"OSRM alternative {idx}"
-            )
+            parsed = _parse_osrm_route(raw, origin, destination)
             if idx == 0 or _is_distinct_route(parsed, routes):
                 routes.append(parsed)
             if len(routes) >= 3:
                 break
-    except Exception as exc:
+    except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:
         logger.warning("Primary OSRM request failed: %s", exc)
 
-    # If OSRM returned fewer than 3 distinct routes, request perpendicular via-waypoints.
+    # If OSRM returned fewer than 3 distinct routes, query 4 perpendicular detours concurrently.
     if routes and len(routes) < 3:
-        waypoint_specs = [
-            (0.16, "Northern/left bypass"),
-            (-0.16, "Southern/right bypass"),
-            (0.28, "Wide northern/left detour"),
-            (-0.28, "Wide southern/right detour"),
-        ]
-        for offset, label in waypoint_specs:
-            if len(routes) >= 3:
-                break
-            wp = perpendicular_waypoint(origin[0], origin[1], destination[0], destination[1], offset)
-            try:
-                alt_raw = _request_osrm([origin, wp, destination], alternatives=1)
-                if alt_raw:
-                    parsed = _parse_osrm_route(alt_raw[0], variant_name=label)
-                    if _is_distinct_route(parsed, routes):
-                        routes.append(parsed)
-            except Exception as exc:
-                logger.warning("Waypoint OSRM request (%s) failed: %s", label, exc)
+        offsets = [0.16, -0.16, 0.28, -0.28]
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [
+                executor.submit(_fetch_waypoint_route, origin, destination, offset)
+                for offset in offsets
+            ]
+            for fut in futures:
+                parsed = fut.result()
+                if parsed and _is_distinct_route(parsed, routes):
+                    routes.append(parsed)
+                if len(routes) >= 3:
+                    break
 
     # Complete fallback if upstream OSRM is unavailable or still short of 3 options.
-    fallback_specs = [
-        (0.0, "Direct corridor (estimated)"),
-        (0.18, "Alternate corridor A (estimated)"),
-        (-0.18, "Alternate corridor B (estimated)"),
-    ]
-    for offset, label in fallback_specs:
+    for offset in (0.0, 0.18, -0.18):
         if len(routes) >= 3:
             break
-        candidate = _build_synthetic_route(origin, destination, offset, label)
+        candidate = _build_synthetic_route(origin, destination, offset)
         if not routes or _is_distinct_route(candidate, routes):
             routes.append(candidate)
 
-    # Trim to 3 and attach stable display metadata.
     final_routes = routes[:3]
     for idx, route in enumerate(final_routes):
         route["id"] = f"route-{idx + 1}"
-        route["label"] = ROUTE_LABELS[idx]
-        # Downsample very dense polylines slightly for snappy browser rendering.
         coords = route["coordinates"]
         if len(coords) > 450:
             step = math.ceil(len(coords) / 450)
@@ -177,5 +194,8 @@ def fetch_three_routes(
                 downsampled.append(coords[-1])
             route["coordinates"] = downsampled
         route["coordinates"] = [[round(lat, 5), round(lon, 5)] for lat, lon in route["coordinates"]]
+
+    if all(r.get("source") == "osrm" for r in final_routes):
+        cache.set(cache_key, final_routes, timeout=ROUTE_CACHE_SECONDS)
 
     return final_routes

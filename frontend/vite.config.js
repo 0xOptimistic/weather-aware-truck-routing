@@ -12,4 +12,15 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom"],
+          "map-vendor": ["leaflet"],
+          "icons-vendor": ["lucide-react"],
+        },
+      },
+    },
+  },
 });

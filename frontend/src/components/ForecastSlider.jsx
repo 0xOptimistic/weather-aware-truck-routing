@@ -25,12 +25,13 @@ export default function ForecastSlider({
       <div className="forecast-top">
         <div className="forecast-controls">
           <button
+            id="forecast-play-btn"
             type="button"
             className="play-btn"
             onClick={onTogglePlay}
             aria-label={playing ? "Pause forecast animation" : "Play forecast animation"}
           >
-            {playing ? <Pause size={14} /> : <Play size={14} />}
+            {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
           </button>
           <span className="forecast-offset">+{hourIndex}h</span>
           <span className="forecast-time">{formatEta(currentTime)}</span>
@@ -40,8 +41,10 @@ export default function ForecastSlider({
           {LAYERS.map((layer) => (
             <button
               key={layer.id}
+              id={`layer-${layer.id}-btn`}
               type="button"
               className={`layer-pill ${activeLayer === layer.id ? "active" : ""}`}
+              aria-pressed={activeLayer === layer.id}
               onClick={() => onChangeLayer(layer.id)}
             >
               {layer.label}

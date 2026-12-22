@@ -37,7 +37,7 @@ function PlaceField({ id, label, value, onChange, onSelect, placeholder }) {
   return (
     <div className="field">
       <label htmlFor={id}>
-        <MapPin size={13} />
+        <MapPin size={13} aria-hidden="true" />
         {label}
       </label>
       <input
@@ -53,9 +53,9 @@ function PlaceField({ id, label, value, onChange, onSelect, placeholder }) {
         onBlur={() => setTimeout(() => setOpen(false), 160)}
       />
       {open && suggestions.length > 0 && (
-        <ul className="suggestions-list" role="listbox">
+        <ul className="suggestions-list" role="listbox" aria-label={`${label} suggestions`}>
           {suggestions.map((item, idx) => (
-            <li key={`${item.lat}-${item.lon}-${idx}`}>
+            <li key={`${item.lat}-${item.lon}-${idx}`} role="option" aria-selected="false">
               <button
                 type="button"
                 onMouseDown={(e) => {
@@ -75,14 +75,14 @@ function PlaceField({ id, label, value, onChange, onSelect, placeholder }) {
   );
 }
 
-export default function RouteForm({ onSubmit, loading, error }) {
-  const [origin, setOrigin] = useState("Chicago, IL");
-  const [destination, setDestination] = useState("Denver, CO");
+export default function RouteForm({ initialValues, onSubmit, loading, error }) {
+  const [origin, setOrigin] = useState(initialValues?.origin || "Chicago, IL");
+  const [destination, setDestination] = useState(initialValues?.destination || "Denver, CO");
   const [originCoords, setOriginCoords] = useState(null);
   const [destCoords, setDestCoords] = useState(null);
   const [departureTime, setDepartureTime] = useState(defaultDepartureInput);
-  const [loadWeight, setLoadWeight] = useState(42000);
-  const [intervalMiles, setIntervalMiles] = useState(25);
+  const [loadWeight, setLoadWeight] = useState(initialValues?.loadWeight ?? 42000);
+  const [intervalMiles, setIntervalMiles] = useState(initialValues?.intervalMiles ?? 25);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -145,7 +145,7 @@ export default function RouteForm({ onSubmit, loading, error }) {
         <div className="field-row">
           <div className="field">
             <label htmlFor="departure-input">
-              <Calendar size={13} />
+              <Calendar size={13} aria-hidden="true" />
               Departure
             </label>
             <input
@@ -159,7 +159,7 @@ export default function RouteForm({ onSubmit, loading, error }) {
 
           <div className="field">
             <label htmlFor="load-input">
-              <Weight size={13} />
+              <Weight size={13} aria-hidden="true" />
               Load (lb)
             </label>
             <input
@@ -176,12 +176,16 @@ export default function RouteForm({ onSubmit, loading, error }) {
         </div>
 
         <div className="field">
-          <label>Weather Sampling Interval</label>
-          <div className="interval-group" role="radiogroup" aria-label="Sampling interval">
+          <span className="field-label-text" id="sampling-label">
+            Weather Sampling Interval
+          </span>
+          <div className="interval-group" role="radiogroup" aria-labelledby="sampling-label">
             {[10, 25, 50].map((mi) => (
               <button
                 key={mi}
                 type="button"
+                role="radio"
+                aria-checked={intervalMiles === mi}
                 className={`interval-btn ${intervalMiles === mi ? "active" : ""}`}
                 onClick={() => setIntervalMiles(mi)}
               >
@@ -191,7 +195,7 @@ export default function RouteForm({ onSubmit, loading, error }) {
           </div>
         </div>
 
-        <div className="presets-row">
+        <div className="presets-row" aria-label="Quick route presets">
           {PRESETS.map((p) => (
             <button
               key={p.label}
@@ -209,17 +213,21 @@ export default function RouteForm({ onSubmit, loading, error }) {
           lb = No Travel · 35–44 mph + &gt;40,000 lb = Severe.
         </div>
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && (
+          <div className="error-banner" role="alert">
+            {error}
+          </div>
+        )}
 
         <button id="plan-routes-btn" type="submit" className="primary-btn" disabled={loading}>
           {loading ? (
             <>
-              <Loader2 size={16} className="spin" />
+              <Loader2 size={16} className="spin" aria-hidden="true" />
               Analyzing 3 Routes...
             </>
           ) : (
             <>
-              <Navigation size={15} />
+              <Navigation size={15} aria-hidden="true" />
               Compare 3 Safe Routes
             </>
           )}
